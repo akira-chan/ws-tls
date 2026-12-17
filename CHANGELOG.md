@@ -1,3 +1,6 @@
+## 1.4.2.0（二改，master3 分支）
+- [修复] v2ray.service 启动命令旧式 -config 改为新 core 的 run -config（install.sh 补写/修复已有 unit、v2ray.sh 模板同步），修复 status=2/INVALIDARGUMENT 导致 V2Ray 起不来、节点 502
+
 ## 1.4.1.0（二改，master3 分支）
 - [改] Nginx 配置按手动版：不设固定 root 伪装站点、不克隆伪装站，只按路径 location 区分各 inbound 转发
 

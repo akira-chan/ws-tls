@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.4.1.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.4.2.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.4.1.0"
+shell_version="1.4.2.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -1381,7 +1381,7 @@ CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 Environment=V2RAY_LOCATION_ASSET=/usr/local/lib/v2ray/
-ExecStart=/usr/local/bin/v2ray -config /etc/v2ray/config.json
+ExecStart=/usr/local/bin/v2ray run -config /etc/v2ray/config.json
 Restart=on-failure
 
 [Install]
@@ -1389,7 +1389,13 @@ WantedBy=multi-user.target
 EOF
         echo -e "${OK} ${GreenBG} 已补写 $v2ray_systemd_file ${Font}"
     fi
+    # [修复] 旧 unit 是 v2ray -config，新 core 必须 v2ray run -config，否则 status=2/INVALIDARGUMENT
+    if [[ -f $v2ray_systemd_file ]] && grep -q 'ExecStart=/usr/local/bin/v2ray -config' "$v2ray_systemd_file"; then
+        sed -i 's|ExecStart=/usr/local/bin/v2ray -config|ExecStart=/usr/local/bin/v2ray run -config|' "$v2ray_systemd_file"
+        echo -e "${OK} ${GreenBG} 已修复 v2ray.service 启动命令为 run -config ${Font}"
+    fi
     systemctl daemon-reload
+    systemctl reset-failed v2ray 2>/dev/null || true
 }
 
 # [修复] v2ray.sh 下载 core 失败时直连 GitHub release 重试安装，不假装成功
