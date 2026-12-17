@@ -3,7 +3,7 @@
 按 master3 的多 inbound / 多 outbound 逻辑重写的 Xray 版，但传输层是 Xray 主流的 **VLESS + REALITY + xtls-rprx-vision**：
 
 - **不需要自己的域名、不需要证书、不需要 Nginx**，Xray 直接监听对外端口，客户端连服务器 IP
-- 安装时只问借用的伪装 SNI（默认 `www.microsoft.com`，那是大站域名，不是你的域名，不用解析、不用申请证书），脚本自动生成 UUID、X25519 密钥对和 shortId
+- 安装时只问借用的伪装 SNI（默认 `www.cloudflare.com`，那是大站域名，不是你的域名，不用解析、不用申请证书），脚本自动生成 UUID、X25519 密钥对和 shortId
 - 直连 XTLS 最新版 core 安装，配置 `/usr/local/etc/xray/config.json`，服务 `xray`，unit 用 `xray run -config`
 
 私人使用，感谢 wulabing 原版 ws-tls 与 XTLS / Xray-core。
@@ -31,6 +31,7 @@ wget -N --no-check-certificate -q -O install.sh "https://raw.githubusercontent.c
 ### 注意事项
 
 * 服务器防火墙 / 安全组要放行每个 inbound 的 TCP 端口（默认 443、444…）
+* 若机器上还有旧 ws+tls 的 Nginx 占着 443，Xray 会起不来；脚本重启前会检查端口占用并询问是否停止并禁用 nginx 让出端口
 * 伪装 SNI 要选支持 TLS 1.3、能正常访问的大站，`dest` 与 `serverNames` 由脚本保持一致
 * `/usr/local/etc/xray/config.json` 与 `meta.json` 内含 REALITY 私钥，脚本已设为仅 root 可读（600），不要把私钥发给别人；客户端链接里只有公钥
 * 系统时间误差不要太大；推荐 Debian / Ubuntu，CentOS 亦可（脚本自动装 curl / unzip / python3）

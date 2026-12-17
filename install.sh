@@ -1,6 +1,6 @@
 #!/bin/bash
 # master5: Xray VLESS + REALITY 无域名版（按 master3 多 inbound/outbound 逻辑重写）
-shell_version="3.1.0.0"
+shell_version="3.1.1.0"
 Green="\033[32m"; Red="\033[31m"; Font="\033[0m"; GreenBG="\033[42;37m"; RedBG="\033[41;37m"
 OK="${Green}[OK]${Font}"; Error="${Red}[错误]${Font}"
 xray_conf_dir="${XRAY_CONF_DIR:-/usr/local/etc/xray}"
@@ -9,19 +9,20 @@ xray_meta="${xray_conf_dir}/meta.json"
 xray_bin="${XRAY_BIN:-/usr/local/bin/xray}"
 xray_systemd_file="${XRAY_SYSTEMD_FILE:-/etc/systemd/system/xray.service}"
 xray_info_file="${XRAY_INFO_FILE:-$HOME/xray_info.inf}"
+xray_log_dir="${XRAY_LOG_DIR:-/var/log/xray}"
 judge() { if [[ $? -eq 0 ]]; then echo -e "${OK} ${GreenBG} $1 完成 ${Font}"; else echo -e "${Error} ${RedBG} $1 失败 ${Font}"; exit 1; fi; }
 is_root() {
     if [[ $UID -ne 0 ]]; then echo -e "${Error} 当前用户不是 root，请切换到 root 后重新执行"; exit 1; fi
 }
 dependency_install() {
     # REALITY 版不需要 Nginx / acme / 证书，只需要下载与改 JSON 的工具
-    if command -v curl >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then return 0; fi
+    if command -v curl >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v ss >/dev/null 2>&1; then return 0; fi
     if command -v apt-get >/dev/null 2>&1; then
-        apt-get update && apt-get install -y curl unzip python3 ca-certificates
+        apt-get update && apt-get install -y curl unzip python3 ca-certificates iproute2
     elif command -v dnf >/dev/null 2>&1; then
-        dnf install -y curl unzip python3 ca-certificates
+        dnf install -y curl unzip python3 ca-certificates iproute
     elif command -v yum >/dev/null 2>&1; then
-        yum install -y curl unzip python3 ca-certificates
+        yum install -y curl unzip python3 ca-certificates iproute
     else
         echo -e "${Error} 未找到 apt/dnf/yum，请先手动安装 curl unzip python3"; exit 1
     fi
@@ -43,7 +44,7 @@ xray_install() {
     fi
     systemctl stop xray 2>/dev/null
     install -m 755 "${tmp_dir}/xray/xray" "$xray_bin"
-    mkdir -p /usr/local/share/xray "$xray_conf_dir" /var/log/xray
+    mkdir -p /usr/local/share/xray "$xray_conf_dir" "$xray_log_dir"
     install -m 644 "${tmp_dir}/xray/geoip.dat" "${tmp_dir}/xray/geosite.dat" /usr/local/share/xray/ 2>/dev/null
     cat >"$xray_systemd_file" <<EOF
 [Unit]
@@ -63,12 +64,39 @@ LimitNOFILE=1000000
 [Install]
 WantedBy=multi-user.target
 EOF
-    systemctl daemon-reload; rm -rf "$tmp_dir"; judge "安装 Xray"
+    systemctl daemon-reload; local rc=$?; rm -rf "$tmp_dir"; [[ $rc -eq 0 ]]; judge "安装 Xray"
+}
+check_port_conflicts() {
+    # REALITY 直接监听对外端口；旧 ws+tls 的 Nginx 若还占着 443，Xray 必起不来，先查清楚再重启
+    [[ -f $xray_conf ]] || return 0
+    command -v ss >/dev/null 2>&1 || return 0
+    local ports port line ans
+    ports=$(python3 -c 'import json,sys; print(" ".join(str(i["port"]) for i in json.load(open(sys.argv[1])).get("inbounds",[])))' "$xray_conf" 2>/dev/null) || return 0
+    for port in $ports; do
+        line=$(ss -tlnpH "sport = :$port" 2>/dev/null | head -1)
+        [[ -z $line || $line == *'"xray"'* ]] && continue
+        echo -e "${Error} 端口 $port 已被其它程序占用，Xray 无法监听：$line"
+        if [[ $line == *'"nginx"'* ]]; then
+            read -r -p "这是旧 ws+tls 的 Nginx。REALITY 不需要 Nginx，是否停止并禁用 nginx 让出 $port？[y/n]（default:n）：" ans
+            if [[ $ans =~ ^[yY] ]]; then
+                systemctl stop nginx; systemctl disable nginx
+                echo -e "${OK} 已停止并禁用 nginx"
+            else
+                echo -e "${Error} 未停止 nginx，Xray 起不来。手动停掉 nginx 后重新运行脚本选 24，或把 inbound 改到未占用端口"
+                exit 1
+            fi
+        else
+            echo -e "${Error} 请先停止占用 $port 的程序，或把 inbound 改到未占用端口，再重新运行脚本选 24"
+            exit 1
+        fi
+    done
 }
 restart_xray() {
+    mkdir -p "$xray_conf_dir" "$xray_log_dir"
     if [[ -x $xray_bin && -f $xray_conf ]]; then
         "$xray_bin" run -test -config "$xray_conf" >/dev/null 2>&1 || { echo -e "${Error} 配置检查未通过，未重启 Xray：$xray_conf"; "$xray_bin" run -test -config "$xray_conf"; exit 1; }
     fi
+    check_port_conflicts
     systemctl reset-failed xray 2>/dev/null; systemctl restart xray; judge "Xray 重启"
 }
 run_editor() {
@@ -190,7 +218,9 @@ def show(cfg, meta):
     text = "\n".join(lines); print(text)
     if info_path: open(info_path,"w",encoding="utf-8").write(text+"\n")
 if mode == "install":
-    cfg = {"log":{"loglevel":"warning","access":"/var/log/xray/access.log","error":"/var/log/xray/error.log"},
+    log_dir = os.environ.get("XRAY_LOG_DIR","/var/log/xray")
+    os.makedirs(log_dir, exist_ok=True)
+    cfg = {"log":{"loglevel":"warning","access":f"{log_dir}/access.log","error":f"{log_dir}/error.log"},
            "inbounds":[],"outbounds":[],"routing":{"domainStrategy":"AsIs","rules":[]}}
     meta = load_meta()
     if not meta.get("privateKey"):
@@ -199,7 +229,7 @@ if mode == "install":
         meta.update({"privateKey":priv,"publicKey":pub})
     meta["ip"] = public_ip() or meta.get("ip","")
     while True:
-        sni = input("请输入 REALITY 伪装 SNI（借用大站域名，不是你自己的域名，default:www.microsoft.com）：").strip() or "www.microsoft.com"
+        sni = input("请输入 REALITY 伪装 SNI（借用大站域名，不是你自己的域名，default:www.cloudflare.com）：").strip() or "www.cloudflare.com"
         sni = sni.removeprefix("https://").removeprefix("http://").split("/")[0].split(":")[0]
         if all(c.isalnum() or c in ".-" for c in sni) and "." in sni: break
         print(f"输入错误：「{sni}」不是合法的伪装 SNI，请重新输入")
@@ -255,7 +285,7 @@ elif mode == "add_inbound":
     used_ports = [x["port"] for x in cfg["inbounds"]]
     port = ask_port("请输入这个 inbound 的对外端口", max(used_ports,default=442)+1, used_ports)
     uid = str(uuid.uuid4()); print(f"已随机生成 UUID: {uid}")
-    ib = make_inbound(name,port,uid,meta.get("sni","www.microsoft.com"),meta["privateKey"],meta.get("shortId",secrets.token_hex(4)))
+    ib = make_inbound(name,port,uid,meta.get("sni","www.cloudflare.com"),meta["privateKey"],meta.get("shortId",secrets.token_hex(4)))
     for idx, ob in enumerate(cfg["outbounds"],1): print(f"{idx}: {ob['tag']}  {ob['protocol']}")
     print(f"{len(cfg['outbounds'])+1}: 新增 outbound（设置 direct / shadowsocks 中转 IP）")
     def_out = next((i+1 for i,ob in enumerate(cfg["outbounds"]) if ob["protocol"]=="freedom"),1)
@@ -285,11 +315,12 @@ elif mode == "modify_outbound":
             if r.get("outboundTag") == old_name: r["outboundTag"] = name
     save(cfg, meta); print(f"outbound「{name}」已修改")
 PYEOF
-    EDIT_MODE="$mode" XRAY_CONF="$xray_conf" XRAY_META="$xray_meta" XRAY_BIN="$xray_bin" INFO_FILE="$xray_info_file" python3 "$tmp_py"
+    EDIT_MODE="$mode" XRAY_CONF="$xray_conf" XRAY_META="$xray_meta" XRAY_BIN="$xray_bin" INFO_FILE="$xray_info_file" XRAY_LOG_DIR="$xray_log_dir" python3 "$tmp_py"
     rc=$?; rm -f "$tmp_py"; return $rc
 }
 install_xray() {
     is_root; dependency_install
+    mkdir -p "$xray_conf_dir" "$xray_log_dir"
     if [[ ! -x $xray_bin || ! -f $xray_systemd_file ]]; then xray_install; fi
     run_editor install || { echo -e "${Error} 配置生成失败，未重启 Xray"; exit 1; }
     systemctl enable xray 2>/dev/null

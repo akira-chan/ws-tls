@@ -1,3 +1,8 @@
+## 3.1.1.0（master5 分支）
+- [修复] 日志/配置目录不存在时 Xray 起不来（failed to initialize access logger）：安装、生成配置、重启前都自动创建 /usr/local/etc/xray 与 /var/log/xray
+- [修复] 旧 ws+tls 的 Nginx 占着 443 时 Xray 无法监听且只报重启失败：重启前检查每个 inbound 端口占用，nginx 占用时询问是否停止并禁用 nginx 让出端口，其它程序占用时明确报出进程与端口
+- [改] 默认伪装 SNI 改为 www.cloudflare.com（新版 core 对 microsoft/apple 目标会警告更容易被封）
+
 ## 3.1.0.0（master5 分支）
 - [改] master5 重写为真正的 Xray 用法：VLESS + REALITY + xtls-rprx-vision，无域名、无证书、无 Nginx，Xray 直接监听对外端口，客户端连服务器 IP；只问借用的伪装 SNI（默认 www.microsoft.com），自动生成 UUID、X25519 密钥对与 shortId
 - [改] 保留 master3 多 inbound / 多 outbound 逻辑：inbound 逐个名字/独立端口（默认 443 起逐个 +1，重复拦截）/UUID，outbound 逐个 direct 或 Shadowsocks 中转 IP，路由逐个选出口；菜单 10 查看全部 VLESS 链接，20 添加 inbound 可当场新建 outbound，21 修改 outbound（不展示 direct/blocked），22-24 启停重启 Xray，改完先检查配置再重启
