@@ -1,3 +1,75 @@
+## 2.0.0.0（master4 分支）
+- 新版 V2Ray：直连 v2fly 最新版 release 安装 core，unit 启动命令 `v2ray run -config`，不再使用 v2ray.sh；其余多 inbound/outbound 逻辑与 master3 相同
+
+## 1.4.8.0（二改，master3 分支）
+- [改] 菜单 21 只展示可修改的 outbound，direct 直接出口和 blocked 不展示
+
+## 1.4.7.0（二改，master3 分支）
+- [改] 菜单 21 改为修改 outbound 配置（协议/名字/中转 IP/端口/加密/密码，留空保持不变），改完自动重启 Nginx 再重启 V2Ray 生效
+
+## 1.4.6.0（二改，master3 分支）
+- [改] 菜单 20 添加 inbound 时可当场新增并设置 outbound（direct/SS 中转 IP/端口/加密/密码），不再只能选已有出口
+
+## 1.4.5.0（二改，master3 分支）
+- [修复] 读取旧配置识别全部 inbound/outbound/路由（从旧 config.json 读入数组），不再只生效第一条直连 VMess
+
+## 1.4.4.0（二改，master3 分支）
+- [改] 安装 V2Ray 恢复 master2 原版原封不动：原 v2ray_install（拉 wulabing v2ray.sh、bash v2ray.sh --force），去掉直连兜底与版本固定；v2ray.sh 文件恢复 master2 原版
+
+## 1.4.3.0（二改，master3 分支）
+- [修复] 固定旧版 V2Ray core v4.45.2（同最初脚本旧式 -config 启动），不再装最新版 core；unit 启动命令保持旧式
+
+## 1.4.2.0（二改，master3 分支）
+- [修复] v2ray.service 启动命令旧式 -config 改为新 core 的 run -config（install.sh 补写/修复已有 unit、v2ray.sh 模板同步），修复 status=2/INVALIDARGUMENT 导致 V2Ray 起不来、节点 502
+
+## 1.4.1.0（二改，master3 分支）
+- [改] Nginx 配置按手动版：不设固定 root 伪装站点、不克隆伪装站，只按路径 location 区分各 inbound 转发
+
+## 1.4.0.0（二改，master3 分支）
+- [修复] v2ray.sh 下载 core 失败时自动直连 GitHub release 重试安装 core（按架构选包、api 取最新版失败用固定版），装不上才报错停下
+
+## 1.3.9.0（二改，master3 分支）
+- [改] 菜单 28 一键诊断修复 502：按当前 config.json 重建 Nginx location、检查重启 Nginx/V2Ray、逐个测试 ws 握手并显示 Nginx 错误日志
+
+## 1.3.8.0（二改，master3 分支）
+- [改] 安装时自动进行 MD5 兼容旧版客户端（ws/h2 都自动跑 VMess-fAEAD-disable，失败不中断安装、可选菜单 17 重试）
+
+## 1.3.7.0（二改，master3 分支）
+- [改] 菜单 10 查看配置先选择链接种类 1=V2RayN / 2=Quantumult（圈），全部 VMess 按所选格式显示；quantumult 二维码也生成全部
+
+## 1.3.6.0（二改，master3 分支）
+- [修复] 所有编号选择输错检测：非数字/超出范围报错并返回重新输入（加密方式、协议、出口类型、链接种类、TLS 版本、菜单、添加 inbound/outbound 等），不再静默用默认值
+
+## 1.3.5.0（二改，master3 分支）
+- [修复] inbound/outbound 名字不能是纯数字，避免把编号误填成名字；选择提示改为「请输入编号」
+
+## 1.3.4.0（二改，master3 分支）
+- [修复] v2ray.service not found：不再先删旧服务/配置，装完校验 core 二进制，unit 缺失时自动补写并 daemon-reload
+- [修复] VMess 只显示一条：每个 VMess inbound 都生成二维码/链接，显示信息从当前配置列全部 VMess
+
+## 1.3.3.0（二改，master3 分支）
+- [改] 多出口提示改为「请输入需要的出口数」，再逐个选 1=direct 直接出 / 2=SS 中转
+
+## 1.3.2.0（二改，master3 分支）
+- [修复] 多出口时每个出口逐个可选 direct 本机 IP 直接出或 Shadowsocks 中转 IP（第一个出口默认 direct，后面的默认 SS），不再强制全部 SS
+
+## 1.3.1.0（二改，master3 分支）
+- [改] 菜单 22-27 服务控制：启动/停止/重启 V2Ray 与 Nginx
+- [改] 脚本自更新与安装命令改用 master3 分支
+
+## 1.3.0.0（二改）
+- [改] 一台机器多出口：所有 ws inbound 只监听 127.0.0.1，Nginx 转发进来
+- [改] 默认出口 direct 本机 IP 直接出；不设置多出口时走原版逻辑，不需要 SS 出口；设置多出口才逐个填中转 IP，direct 始终可选
+- [改] 菜单 20 添加 inbound 默认走 direct；菜单 10 显示监听地址
+
+## 1.2.3.0（二改）
+- [改] 菜单 10 查看配置信息显示全部 VMess 节点及链接
+
+## 1.2.2.0（二改）
+- [改] 多 inbound / 多 outbound：逐个输入名字(tag)，inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP（transit 系列 + direct），路由默认按顺序对应
+- [改] 菜单 20/21 随时添加 inbound/outbound，UUID 随机、生成新链接、同步 Nginx，先重启 Nginx 再重启 V2Ray
+- [修复] DNS 识别改 DoH 分查 A/AAAA；安装/自更新改拉 akira-chan/ws-tls master2；多 inbound 时 sed 全量覆盖问题；菜单编号、Nginx IPv6 listen 少 ssl、location 漏写；模拟安装发现的 rm 锁文件/getcwd/chown 报错行
+
 ## 2020-06-11
 * 从 v2ray 切换至 v2fly
 * mtproxy 安装下线
