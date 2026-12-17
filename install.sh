@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.4.6.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.4.7.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.4.6.0"
+shell_version="1.4.7.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -995,10 +995,11 @@ def ask_choice(default, lo, hi, prompt="请输入编号"):
         if sel.isdigit() and lo <= int(sel) <= hi:
             return int(sel)
         print(f"输入错误：「{sel}」不是 {lo}-{hi} 的编号，请重新输入")
-def ask_ss_method():
+def ask_ss_method(current=""):
     methods = ["aes-256-gcm", "aes-128-gcm", "chacha20-ietf-poly1305", "chacha20-poly1305", "none"]
     print("请选择 Shadowsocks 加密方式：" + "  ".join(f"{i+1}: {m}" for i, m in enumerate(methods)))
-    return methods[ask_choice(1, 1, len(methods)) - 1]
+    default = methods.index(current) + 1 if current in methods else 1
+    return methods[ask_choice(default, 1, len(methods)) - 1]
 def create_outbound():
     print("请选择 outbound 协议：1: freedom（本机 IP 直接出）  2: blackhole（阻断）  3: shadowsocks（手动填中转 IP）")
     sel = ask_choice(3, 1, 3)
@@ -1026,21 +1027,50 @@ def create_outbound():
         ob["settings"] = {"servers": [{"address": addr, "port": int(port_s), "method": method, "ota": False, "password": password}]}
     outbounds.append(ob)
     return name
-if mode == "add_outbound":
-    name = create_outbound()
-    # 可选：把某个已有 inbound 改走这个新 outbound
-    for idx, ib in enumerate(inbounds, 1):
-        print(f"{idx}: {ib.get('tag','(无名字)')}  {ib.get('protocol','')}")
-    sel = ask_choice(0, 0, len(inbounds), "把哪个 inbound 改走这个新 outbound？输入编号，0=不改")
-    if 1 <= sel <= len(inbounds):
-        tag = inbounds[sel - 1].get("tag", "")
-        rules = cfg.setdefault("routing", {}).setdefault("rules", [])
-        for r in rules:
-            if tag in r.get("inboundTag", []):
-                r["outboundTag"] = name; break
-        else:
-            rules.append({"type": "field", "inboundTag": [tag], "outboundTag": name})
-        print(f"inbound「{tag}」已改走 outbound「{name}」")
+if mode == "modify_outbound":
+    if not outbounds:
+        print("没有 outbound 可修改"); sys.exit(1)
+    for idx, ob in enumerate(outbounds, 1):
+        srv = (ob.get("settings", {}).get("servers") or [{}])[0]
+        extra = f"  {srv.get('address','')}:{srv.get('port','')}" if ob.get("protocol") == "shadowsocks" else ""
+        print(f"{idx}: {ob.get('tag','(无名字)')}  {ob.get('protocol','')}{extra}")
+    def_sel = next((i + 1 for i, ob in enumerate(outbounds) if ob.get("protocol") == "shadowsocks"), 1)
+    sel = ask_choice(def_sel, 1, len(outbounds), "修改哪个 outbound？输入编号")
+    ob = outbounds[sel - 1]
+    old_name = ob.get("tag", "")
+    cur_proto = ob.get("protocol", "")
+    print("请选择 outbound 协议：1: freedom（本机 IP 直接出）  2: blackhole（阻断）  3: shadowsocks（手动填中转 IP）")
+    def_proto = {"freedom": 1, "blackhole": 2, "shadowsocks": 3}.get(cur_proto, 3)
+    proto = {1: "freedom", 2: "blackhole"}.get(ask_choice(def_proto, 1, 3), "shadowsocks")
+    existing = [x.get("tag", "") for x in outbounds if x is not ob]
+    name = ask_name("outbound", existing, old_name or "transit")
+    srv = (ob.get("settings", {}).get("servers") or [{}])[0]
+    ob["tag"] = name
+    ob["protocol"] = proto
+    if proto == "shadowsocks":
+        cur_addr = srv.get("address", "")
+        addr = input(f"请输入 Shadowsocks 中转 IP/地址（default:{cur_addr}）：").strip() or cur_addr
+        while not addr:
+            addr = input("请输入 Shadowsocks 中转 IP/地址（手动设置）：").strip()
+        cur_port = srv.get("port", 8388)
+        while True:
+            port_s = input(f"请输入 Shadowsocks 端口（default:{cur_port}）：").strip() or str(cur_port)
+            if port_s.isdigit() and 1 <= int(port_s) <= 65535:
+                break
+            print(f"输入错误：「{port_s}」不是合法端口，请重新输入")
+        method = ask_ss_method(srv.get("method", ""))
+        cur_pw = srv.get("password", "")
+        password = input("请输入 Shadowsocks 密码（留空保持不变）：" if cur_pw else "请输入 Shadowsocks 密码：").strip() or cur_pw
+        while not password:
+            password = input("请输入 Shadowsocks 密码：").strip()
+        ob["settings"] = {"servers": [{"address": addr, "port": int(port_s), "method": method, "ota": False, "password": password}]}
+    else:
+        ob["settings"] = {}
+    if name != old_name:
+        for r in cfg.get("routing", {}).get("rules", []):
+            if r.get("outboundTag") == old_name:
+                r["outboundTag"] = name
+    print(f"outbound「{name}」已修改")
     save_cfg(); sys.exit(0)
 if mode == "add_inbound":
     shell_mode = os.environ.get("SHELL_MODE", "ws")
@@ -2561,7 +2591,7 @@ menu() {
     echo -e "${Green}19.${Font}  变更伪装路径（按 inbound 名字选择，同步 Nginx）"
     # [改] 菜单 20/21：安装后随时添加 inbound/outbound（19 为改路径，18 为退出）
     echo -e "${Green}20.${Font}  随时添加 inbound（UUID 随机、生成新链接、同步 Nginx 后自动重启）"
-    echo -e "${Green}21.${Font}  随时添加 outbound（手动设置 Shadowsocks 中转 IP，自动重启）"
+    echo -e "${Green}21.${Font}  修改 outbound 配置（改完自动重启 Nginx 和 V2Ray 生效）"
     echo -e "—————————————— 查看信息 ——————————————"
     echo -e "${Green}8.${Font}  查看 实时访问日志"
     echo -e "${Green}9.${Font}  查看 实时错误日志"
@@ -2667,7 +2697,7 @@ menu() {
         ;;
     21)
         judge_mode
-        run_multi_editor add_outbound && restart_nginx_then_v2ray
+        run_multi_editor modify_outbound && restart_nginx_then_v2ray
         ;;
     22)
         service_control start v2ray
