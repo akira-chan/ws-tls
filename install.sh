@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.4.7.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.4.8.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.4.7.0"
+shell_version="1.4.8.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -1028,15 +1028,16 @@ def create_outbound():
     outbounds.append(ob)
     return name
 if mode == "modify_outbound":
-    if not outbounds:
-        print("没有 outbound 可修改"); sys.exit(1)
-    for idx, ob in enumerate(outbounds, 1):
+    # 只展示可修改的 outbound，direct 直接出口和 blocked 不展示
+    editable = [ob for ob in outbounds if ob.get("protocol") not in ("freedom", "blackhole")]
+    if not editable:
+        print("没有可修改的 outbound（只有 direct 直接出口和 blocked）"); sys.exit(1)
+    for idx, ob in enumerate(editable, 1):
         srv = (ob.get("settings", {}).get("servers") or [{}])[0]
         extra = f"  {srv.get('address','')}:{srv.get('port','')}" if ob.get("protocol") == "shadowsocks" else ""
         print(f"{idx}: {ob.get('tag','(无名字)')}  {ob.get('protocol','')}{extra}")
-    def_sel = next((i + 1 for i, ob in enumerate(outbounds) if ob.get("protocol") == "shadowsocks"), 1)
-    sel = ask_choice(def_sel, 1, len(outbounds), "修改哪个 outbound？输入编号")
-    ob = outbounds[sel - 1]
+    sel = ask_choice(1, 1, len(editable), "修改哪个 outbound？输入编号")
+    ob = editable[sel - 1]
     old_name = ob.get("tag", "")
     cur_proto = ob.get("protocol", "")
     print("请选择 outbound 协议：1: freedom（本机 IP 直接出）  2: blackhole（阻断）  3: shadowsocks（手动填中转 IP）")
