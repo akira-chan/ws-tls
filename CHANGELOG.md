@@ -1,3 +1,20 @@
+## 1.3.1.0（二改，master3 分支）
+- [改] 菜单 22-27 服务控制：启动/停止/重启 V2Ray 与 Nginx
+- [改] 脚本自更新与安装命令改用 master3 分支
+
+## 1.3.0.0（二改）
+- [改] 一台机器多出口：所有 ws inbound 只监听 127.0.0.1，Nginx 转发进来
+- [改] 默认出口 direct 本机 IP 直接出；不设置多出口时走原版逻辑，不需要 SS 出口；设置多出口才逐个填中转 IP，direct 始终可选
+- [改] 菜单 20 添加 inbound 默认走 direct；菜单 10 显示监听地址
+
+## 1.2.3.0（二改）
+- [改] 菜单 10 查看配置信息显示全部 VMess 节点及链接
+
+## 1.2.2.0（二改）
+- [改] 多 inbound / 多 outbound：逐个输入名字(tag)，inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP（transit 系列 + direct），路由默认按顺序对应
+- [改] 菜单 20/21 随时添加 inbound/outbound，UUID 随机、生成新链接、同步 Nginx，先重启 Nginx 再重启 V2Ray
+- [修复] DNS 识别改 DoH 分查 A/AAAA；安装/自更新改拉 akira-chan/ws-tls master2；多 inbound 时 sed 全量覆盖问题；菜单编号、Nginx IPv6 listen 少 ssl、location 漏写；模拟安装发现的 rm 锁文件/getcwd/chown 报错行
+
 ## 2020-06-11
 * 从 v2ray 切换至 v2fly
 * mtproxy 安装下线
