@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.4.0.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.4.1.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.4.0.0"
+shell_version="1.4.1.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -838,7 +838,7 @@ generate_nginx_config() {
         echo '    ssl_ciphers           TLS13-AES-256-GCM-SHA384:TLS13-CHACHA20-POLY1305-SHA256:TLS13-AES-128-GCM-SHA256:TLS13-AES-128-CCM-8-SHA256:TLS13-AES-128-CCM-SHA256:EECDH+CHACHA20:EECDH+CHACHA20-draft:EECDH+ECDSA+AES128:EECDH+aRSA+AES128:RSA+AES128:EECDH+ECDSA+AES256:EECDH+aRSA+AES256:RSA+AES256:EECDH+ECDSA+3DES:EECDH+aRSA+3DES:RSA+3DES:!MD5;'
         echo "    server_name           ${domain};"
         echo '    index index.html index.htm;'
-        echo '    root  /home/wwwroot/3DCEList;'
+        # [改] 不设固定 root 伪装站点，只按路径 location 区分各 inbound（同手动配置）
         echo '    error_page 400 = /400.html;'
         echo '    ssl_early_data on;'
         echo '    ssl_stapling on;'
@@ -2297,7 +2297,7 @@ install_v2ray_ws_tls() {
     nginx_exist_check
     v2ray_conf_add_tls
     nginx_conf_add
-    web_camouflage
+    # [改] 不再克隆伪装站点：Nginx 不设 root，只按路径转发各 inbound
     ssl_judge_and_install
     nginx_systemd
     vmess_qr_config_tls_ws
@@ -2431,7 +2431,7 @@ lines = ["server {", f"    listen {port} ssl http2;", f"    listen [::]:{port} s
          f"    ssl_protocols         {protos};",
          "    ssl_ciphers           TLS13-AES-256-GCM-SHA384:TLS13-CHACHA20-POLY1305-SHA256:TLS13-AES-128-GCM-SHA256:TLS13-AES-128-CCM-8-SHA256:TLS13-AES-128-CCM-SHA256:EECDH+CHACHA20:EECDH+CHACHA20-draft:EECDH+ECDSA+AES128:EECDH+aRSA+AES128:RSA+AES128:EECDH+ECDSA+AES256:EECDH+aRSA+AES256:RSA+AES256:EECDH+ECDSA+3DES:EECDH+aRSA+3DES:RSA+3DES:!MD5;",
          f"    server_name           {domain};", "    index index.html index.htm;",
-         "    root  /home/wwwroot/3DCEList;", "    error_page 400 = /400.html;",
+         "    error_page 400 = /400.html;",
          "    ssl_early_data on;", "    ssl_stapling on;", "    ssl_stapling_verify on;",
          '    add_header Strict-Transport-Security "max-age=31536000";']
 for ib in inbounds:

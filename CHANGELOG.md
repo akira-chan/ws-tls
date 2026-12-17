@@ -1,3 +1,6 @@
+## 1.4.1.0（二改，master3 分支）
+- [改] Nginx 配置按手动版：不设固定 root 伪装站点、不克隆伪装站，只按路径 location 区分各 inbound 转发
+
 ## 1.4.0.0（二改，master3 分支）
 - [修复] v2ray.sh 下载 core 失败时自动直连 GitHub release 重试安装 core（按架构选包、api 取最新版失败用固定版），装不上才报错停下
 
