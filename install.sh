@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.4.5.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.4.6.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.4.5.0"
+shell_version="1.4.6.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -999,7 +999,7 @@ def ask_ss_method():
     methods = ["aes-256-gcm", "aes-128-gcm", "chacha20-ietf-poly1305", "chacha20-poly1305", "none"]
     print("请选择 Shadowsocks 加密方式：" + "  ".join(f"{i+1}: {m}" for i, m in enumerate(methods)))
     return methods[ask_choice(1, 1, len(methods)) - 1]
-if mode == "add_outbound":
+def create_outbound():
     print("请选择 outbound 协议：1: freedom（本机 IP 直接出）  2: blackhole（阻断）  3: shadowsocks（手动填中转 IP）")
     sel = ask_choice(3, 1, 3)
     proto = {1: "freedom", 2: "blackhole"}.get(sel, "shadowsocks")
@@ -1025,6 +1025,9 @@ if mode == "add_outbound":
             password = input("请输入 Shadowsocks 密码：").strip()
         ob["settings"] = {"servers": [{"address": addr, "port": int(port_s), "method": method, "ota": False, "password": password}]}
     outbounds.append(ob)
+    return name
+if mode == "add_outbound":
+    name = create_outbound()
     # 可选：把某个已有 inbound 改走这个新 outbound
     for idx, ib in enumerate(inbounds, 1):
         print(f"{idx}: {ib.get('tag','(无名字)')}  {ib.get('protocol','')}")
@@ -1088,13 +1091,17 @@ if mode == "add_inbound":
             "tlsSettings": {"certificates": [{"certificateFile": "/data/v2ray.crt", "keyFile": "/data/v2ray.key"}]}}
     else:
         ib["streamSettings"] = {"network": "ws", "wsSettings": {"path": path}}
-    # 选择走哪个 outbound
+    # 选择走哪个 outbound，或当场新增并设置一个 outbound
     for idx, ob in enumerate(outbounds, 1):
         print(f"{idx}: {ob.get('tag','(无名字)')}  {ob.get('protocol','')}")
+    print(f"{len(outbounds) + 1}: 新增 outbound（设置 direct / shadowsocks 中转 IP）")
     # [改] 默认出口 direct 本机 IP 直接出
     def_out = next((idx + 1 for idx, ob in enumerate(outbounds) if ob.get("protocol") == "freedom"), 1)
-    sel = ask_choice(def_out, 1, len(outbounds), "这个 inbound 走哪个出口？输入编号")
-    out_tag = outbounds[sel - 1].get("tag", "")
+    sel = ask_choice(def_out, 1, len(outbounds) + 1, "这个 inbound 走哪个出口？输入编号")
+    if sel == len(outbounds) + 1:
+        out_tag = create_outbound()
+    else:
+        out_tag = outbounds[sel - 1].get("tag", "")
     inbounds.append(ib)
     cfg.setdefault("routing", {}).setdefault("rules", []).append(
         {"type": "field", "inboundTag": [name], "outboundTag": out_tag})

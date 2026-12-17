@@ -1,3 +1,6 @@
+## 1.4.6.0（二改，master3 分支）
+- [改] 菜单 20 添加 inbound 时可当场新增并设置 outbound（direct/SS 中转 IP/端口/加密/密码），不再只能选已有出口
+
 ## 1.4.5.0（二改，master3 分支）
 - [修复] 读取旧配置识别全部 inbound/outbound/路由（从旧 config.json 读入数组），不再只生效第一条直连 VMess
 
