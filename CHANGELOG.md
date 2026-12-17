@@ -1,3 +1,8 @@
+## 3.1.0.0（master5 分支）
+- [改] master5 重写为真正的 Xray 用法：VLESS + REALITY + xtls-rprx-vision，无域名、无证书、无 Nginx，Xray 直接监听对外端口，客户端连服务器 IP；只问借用的伪装 SNI（默认 www.microsoft.com），自动生成 UUID、X25519 密钥对与 shortId
+- [改] 保留 master3 多 inbound / 多 outbound 逻辑：inbound 逐个名字/独立端口（默认 443 起逐个 +1，重复拦截）/UUID，outbound 逐个 direct 或 Shadowsocks 中转 IP，路由逐个选出口；菜单 10 查看全部 VLESS 链接，20 添加 inbound 可当场新建 outbound，21 修改 outbound（不展示 direct/blocked），22-24 启停重启 Xray，改完先检查配置再重启
+- [修复] 3.0.0.0 只是把 ws+tls 脚本换成 Xray core，仍要填域名/证书/Nginx，并非 Xray 主流用法，本版已去掉域名、acme、Nginx 与 VMess 相关流程；config/meta 含 REALITY 私钥设为 600
+
 ## 3.0.0.0（master5 分支）
 - Xray 版：直连 XTLS 最新版 release 安装 core，配置目录 /usr/local/etc/xray，服务 xray.service，unit 启动命令 `xray run -config`；其余多 inbound/outbound 逻辑与 master3 相同
 
