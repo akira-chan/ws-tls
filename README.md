@@ -8,7 +8,7 @@ Vmess+websocket+TLS+Nginx+Website
 wget -N --no-check-certificate -q -O install.sh "https://raw.githubusercontent.com/akira-chan/ws-tls/master3/install.sh" && chmod +x install.sh && bash install.sh
 ```
 
-### 多 inbound / outbound（1.3.6.0）
+### 多 inbound / outbound（1.3.7.0）
 安装时可逐个添加多个 inbound 和 outbound，每个都有名字输入框（名字即配置里的 `tag`，可中文，不能重复）：
 * inbound 默认 `vmess`（也可改 `shadowsocks`），每个独立名字、伪装路径、内部端口（默认在上一个基础上 +1）；`alterId` 安装时统一输入（默认 0，旧客户端兼容可填手动配置里的数值）
 * 出口默认 `direct` 本机 IP 直接出，不设置多出口时走原版逻辑、不需要 SS 出口；设置多出口时每个出口逐个选类型：`direct` 本机 IP 直接出（名字默认 `direct`、`direct1`…）或 Shadowsocks 中转 IP（名字默认 `transit`、`transit1`…，端口/加密/密码默认沿用上一个）；第一个出口默认 direct，后面的默认 SS
@@ -78,7 +78,7 @@ Nginx 目录： `/etc/nginx`
 证书文件: `/data/v2ray.key 和 /data/v2ray.crt` 请注意证书权限设置
 
 
-## 一台机器多出口（1.3.6.0）
+## 一台机器多出口（1.3.7.0）
 
 结构：一台机器，Nginx 对外 443，按路径转发到本机多个 inbound；出口由 outbound 决定。
 

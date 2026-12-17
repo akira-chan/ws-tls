@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.6.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.3.7.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.6.0"
+shell_version="1.3.7.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -1189,8 +1189,17 @@ show_existing_information() {
         echo -e "${Error} ${RedBG} V2Ray 配置文件不存在 ${Font}"
         return 1
     fi
+    # [改] 查看配置时和之前一样先选择链接种类：1=V2RayN，2=Quantumult（圈）
+    local link_type=${1:-}
+    if [[ -z $link_type ]]; then
+        echo "请选择生成的链接种类"
+        echo "1: V2RayNG/V2RayN"
+        echo "2: quantumult（圈）"
+        ask_choice 1 1 2
+        link_type=$REPLY_CHOICE
+    fi
     if command -v python3 >/dev/null 2>&1; then
-        V2RAY_CONF="$v2ray_conf" NGINX_CONF="$nginx_conf" QR_CONF="$v2ray_qr_config_file" python3 - <<'PYEOF'
+        LINK_TYPE="$link_type" V2RAY_CONF="$v2ray_conf" NGINX_CONF="$nginx_conf" QR_CONF="$v2ray_qr_config_file" python3 - <<'PYEOF'
 import base64, json, os, re, urllib.parse
 with open(os.environ["V2RAY_CONF"], encoding="utf-8") as f:
     cfg = json.load(f)
@@ -1248,8 +1257,15 @@ for idx, ib in enumerate(vmess_list, 1):
             payload = {"v": "2", "ps": name, "add": domain_name, "port": port, "id": c.get("id", ""),
                        "aid": str(c.get("alterId", 0)), "net": net, "type": "none",
                        "host": domain_name, "path": path_of(ib), "tls": "tls"}
-            link = "vmess://" + base64.b64encode(json.dumps(payload, ensure_ascii=False).encode()).decode()
-            print(f"    vmess 链接：{link}")
+            if os.environ.get("LINK_TYPE") == "2":
+                quan = (f"{name} = vmess, {domain_name}, {port}, chacha20-ietf-poly1305, "
+                        f'"{c.get("id","")}", over-tls=true, certificate=1, obfs={net}, '
+                        f'obfs-path="{path_of(ib)}",')
+                print(f"    quantumult（圈）：{quan}")
+                print("    quantumult 链接：vmess://" + base64.b64encode(quan.encode()).decode())
+            else:
+                link = "vmess://" + base64.b64encode(json.dumps(payload, ensure_ascii=False).encode()).decode()
+                print(f"    vmess 链接（V2RayN）：{link}")
     print()
 others = [ib for ib in inbounds if ib.get("protocol") != "vmess"]
 if others:
@@ -1955,16 +1971,33 @@ vmess_qr_link_image() {
     done
 }
 
+# [修复] quantumult（圈）也为每个 VMess inbound 生成，不只第一个
 vmess_quan_link_image() {
-    echo "$(info_extraction '\"ps\"') = vmess, $(info_extraction '\"add\"'), \
-    $(info_extraction '\"port\"'), chacha20-ietf-poly1305, "\"$(info_extraction '\"id\"')\"", over-tls=true, \
-    certificate=1, obfs=ws, obfs-path="\"$(info_extraction '\"path\"')\"", " > /tmp/vmess_quan.tmp
-    vmess_link="vmess://$(base64 -w 0 /tmp/vmess_quan.tmp)"
-    {
-        echo -e "$Red 二维码: $Font"
-        echo -n "${vmess_link}" | qrencode -o - -t utf8
-        echo -e "${Red} URL导入链接:${vmess_link} ${Font}"
-    } >>"${v2ray_info_file}"
+    local i ext_port quan_line
+    if [[ ${#in_names[@]} -eq 0 ]]; then
+        echo "$(info_extraction '\"ps\"') = vmess, $(info_extraction '\"add\"'), \
+        $(info_extraction '\"port\"'), chacha20-ietf-poly1305, "\"$(info_extraction '\"id\"')\"", over-tls=true, \
+        certificate=1, obfs=ws, obfs-path="\"$(info_extraction '\"path\"')\"", " > /tmp/vmess_quan.tmp
+        vmess_link="vmess://$(base64 -w 0 /tmp/vmess_quan.tmp)"
+        {
+            echo -e "$Red 二维码: $Font"
+            echo -n "${vmess_link}" | qrencode -o - -t utf8
+            echo -e "${Red} URL导入链接:${vmess_link} ${Font}"
+        } >>"${v2ray_info_file}"
+        return 0
+    fi
+    for ((i = 0; i < ${#in_names[@]}; i++)); do
+        [[ ${in_protocols[$i]} != "vmess" ]] && continue
+        if [[ "$shell_mode" == "h2" ]]; then ext_port=${in_ports[$i]}; else ext_port=$port; fi
+        quan_line="${in_names[$i]} = vmess, ${domain}, ${ext_port}, chacha20-ietf-poly1305, \"${in_secrets[$i]}\", over-tls=true, certificate=1, obfs=$([[ "$shell_mode" == "h2" ]] && echo h2 || echo ws), obfs-path=\"${in_paths[$i]}\","
+        vmess_link="vmess://$(printf '%s' "$quan_line" | base64 -w 0)"
+        {
+            echo -e "$Red VMess「${in_names[$i]}」quantumult（圈）: $Font"
+            echo "$quan_line"
+            echo -n "${vmess_link}" | qrencode -o - -t utf8
+            echo -e "${Red} VMess「${in_names[$i]}」URL导入链接:${vmess_link} ${Font}"
+        } >>"${v2ray_info_file}"
+    done
 }
 
 vmess_link_image_choice() {
@@ -2037,7 +2070,7 @@ basic_information() {
 # [修复] 显示信息时从当前 config.json 列出全部 VMess，不只信息文件里的一条
 show_information() {
     if [[ -f $v2ray_conf ]]; then
-        show_existing_information
+        show_existing_information 1
     else
         cat "${v2ray_info_file}"
     fi
