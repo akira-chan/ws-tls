@@ -1,3 +1,6 @@
+## 1.3.8.0（二改，master3 分支）
+- [改] 安装时自动进行 MD5 兼容旧版客户端（ws/h2 都自动跑 VMess-fAEAD-disable，失败不中断安装、可选菜单 17 重试）
+
 ## 1.3.7.0（二改，master3 分支）
 - [改] 菜单 10 查看配置先选择链接种类 1=V2RayN / 2=Quantumult（圈），全部 VMess 按所选格式显示；quantumult 二维码也生成全部
 

@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.7.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.3.8.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.7.0"
+shell_version="1.3.8.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -2229,6 +2229,19 @@ judge_mode() {
         fi
     fi
 }
+# [改] MD5 兼容旧版客户端：安装时自动进行，不用再手动选菜单 17
+md5_compat_auto() {
+    echo -e "${OK} ${GreenBG} 自动进行 MD5 兼容旧版客户端 ${Font}"
+    if wget -q -O VMess-fAEAD-disable.sh https://raw.githubusercontent.com/akira-chan/VMess-fAEAD-disable/main/main.sh && [[ -s VMess-fAEAD-disable.sh ]]; then
+        if bash VMess-fAEAD-disable.sh; then
+            echo -e "${OK} ${GreenBG} MD5 兼容旧版客户端完成 ${Font}"
+        else
+            echo -e "${Error} ${RedBG} MD5 兼容旧版客户端执行失败，可稍后选菜单 17 重试 ${Font}"
+        fi
+    else
+        echo -e "${Error} ${RedBG} MD5 兼容脚本下载失败，可稍后选菜单 17 重试 ${Font}"
+    fi
+}
 install_v2ray_ws_tls() {
     is_root
     check_system
@@ -2257,6 +2270,7 @@ install_v2ray_ws_tls() {
     first_vmess_index
     [[ $FIRST_VMESS -ge 0 ]] && vmess_link_image_choice
     tls_type
+    md5_compat_auto
     show_information
     start_process_systemd
     enable_process_systemd
@@ -2285,6 +2299,7 @@ install_v2_h2() {
     basic_information
     first_vmess_index
     [[ $FIRST_VMESS -ge 0 ]] && vmess_qr_link_image
+    md5_compat_auto
     show_information
     start_process_systemd
     enable_process_systemd
@@ -2471,7 +2486,8 @@ menu() {
         delete_tls_key_and_crt
         ;;
     17)
-        wget -O VMess-fAEAD-disable.sh https://raw.githubusercontent.com/akira-chan/VMess-fAEAD-disable/main/main.sh && bash VMess-fAEAD-disable.sh
+        md5_compat_auto
+        ensure_v2ray_service && systemctl restart v2ray && judge "V2ray 重启"
         ;;
     18)
         exit 0
