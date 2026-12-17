@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.9.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.4.0.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.9.0"
+shell_version="1.4.0.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -1392,6 +1392,37 @@ EOF
     systemctl daemon-reload
 }
 
+# [修复] v2ray.sh 下载 core 失败时直连 GitHub release 重试安装，不假装成功
+fallback_install_core() {
+    local arch version url tmpdir
+    case "$(uname -m)" in
+    x86_64 | amd64) arch=64 ;;
+    aarch64 | arm64) arch=arm64-v8a ;;
+    armv7l) arch=arm32-v7a ;;
+    *) echo -e "${Error} ${RedBG} 不支持的架构 $(uname -m) ${Font}"; return 1 ;;
+    esac
+    version=$(curl -s --max-time 15 https://api.github.com/repos/v2fly/v2ray-core/releases/latest | grep '"tag_name"' | head -1 | awk -F '"' '{print $4}')
+    [[ -z $version ]] && version="v5.16.1"
+    echo -e "${OK} ${GreenBG} 直连下载 V2Ray core $version (linux-$arch) ${Font}"
+    tmpdir=$(mktemp -d)
+    url="https://github.com/v2fly/v2ray-core/releases/download/$version/v2ray-linux-$arch.zip"
+    if ! curl -L --retry 3 --retry-delay 2 --connect-timeout 15 -o "$tmpdir/v2ray.zip" "$url"; then
+        echo -e "${Error} ${RedBG} core 下载失败：$url ${Font}"
+        rm -rf "$tmpdir"; return 1
+    fi
+    command -v unzip >/dev/null 2>&1 || ${INS:-apt} -y install unzip
+    if ! unzip -o -q "$tmpdir/v2ray.zip" -d "$tmpdir/unzip"; then
+        echo -e "${Error} ${RedBG} core 解压失败（下载文件可能不完整） ${Font}"
+        rm -rf "$tmpdir"; return 1
+    fi
+    mkdir -p /usr/local/bin /usr/local/lib/v2ray /etc/v2ray /var/log/v2ray
+    install -m 755 "$tmpdir/unzip/v2ray" /usr/local/bin/v2ray
+    [[ -f "$tmpdir/unzip/v2ctl" ]] && install -m 755 "$tmpdir/unzip/v2ctl" /usr/local/bin/v2ctl
+    [[ -f "$tmpdir/unzip/geoip.dat" ]] && install -m 644 "$tmpdir/unzip/geoip.dat" /usr/local/lib/v2ray/
+    [[ -f "$tmpdir/unzip/geosite.dat" ]] && install -m 644 "$tmpdir/unzip/geosite.dat" /usr/local/lib/v2ray/
+    rm -rf "$tmpdir"
+    [[ -x /usr/local/bin/v2ray ]]
+}
 v2ray_install() {
     if [[ -d /root/v2ray ]]; then
         rm -rf /root/v2ray
@@ -1403,12 +1434,16 @@ v2ray_install() {
 
     if [[ -f v2ray.sh ]]; then
         bash v2ray.sh --force
-        judge "安装 V2ray"
-        # [修复] v2ray.sh 下载 core 失败时也会 exit 0，必须校验二进制和服务文件真的存在
+        # [修复] v2ray.sh 下载 core 失败时也会 exit 0，必须校验二进制真的存在；没有就直连重试
         if [[ ! -x /usr/local/bin/v2ray ]]; then
-            echo -e "${Error} ${RedBG} V2Ray core 没有装上（/usr/local/bin/v2ray 不存在），多半是下载 core 失败，请检查网络后重新运行菜单 1 ${Font}"
+            echo -e "${Error} ${RedBG} v2ray.sh 没装上 core，改直连下载重试 ${Font}"
+            fallback_install_core
+        fi
+        if [[ ! -x /usr/local/bin/v2ray ]]; then
+            echo -e "${Error} ${RedBG} V2Ray core 没有装上（/usr/local/bin/v2ray 不存在），下载 core 失败，请检查服务器到 github.com 的网络后重新运行菜单 1 ${Font}"
             exit 4
         fi
+        judge "安装 V2ray"
         ensure_v2ray_service || exit 4
     else
         echo -e "${Error} ${RedBG} V2ray 安装文件下载失败，请检查下载地址是否可用 ${Font}"

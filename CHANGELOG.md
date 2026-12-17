@@ -1,3 +1,6 @@
+## 1.4.0.0（二改，master3 分支）
+- [修复] v2ray.sh 下载 core 失败时自动直连 GitHub release 重试安装 core（按架构选包、api 取最新版失败用固定版），装不上才报错停下
+
 ## 1.3.9.0（二改，master3 分支）
 - [改] 菜单 28 一键诊断修复 502：按当前 config.json 重建 Nginx location、检查重启 Nginx/V2Ray、逐个测试 ws 握手并显示 Nginx 错误日志
 
