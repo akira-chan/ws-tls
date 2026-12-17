@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.8.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.3.9.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.8.0"
+shell_version="1.3.9.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -2377,6 +2377,93 @@ service_control() {
     fi
 }
 
+# [改] 一键诊断修复 502：按当前 config.json 重建 Nginx location，重启后逐个测 ws 握手
+diagnose_repair() {
+    echo "=== 服务状态 ==="
+    systemctl is-active v2ray nginx || true
+    echo "=== 按 config.json 重建 Nginx 配置 ==="
+    V2RAY_CONF="$v2ray_conf" NGINX_CONF="$nginx_conf" python3 - <<'PYEOF'
+import json, os, re, shutil
+cfg = json.load(open(os.environ["V2RAY_CONF"], encoding="utf-8"))
+inbounds = cfg.get("inbounds") or []
+nginx_path = os.environ["NGINX_CONF"]
+old = open(nginx_path, encoding="utf-8").read() if os.path.exists(nginx_path) else ""
+m = re.search(r"listen\s+(\d+)\s+ssl", old); port = m.group(1) if m else "443"
+m = re.search(r"server_name\s+([^;]+);", old); domain = m.group(1).strip() if m else ""
+m = re.search(r"ssl_protocols\s+([^;]+);", old); protos = m.group(1).strip() if m else "TLSv1.3"
+lines = ["server {", f"    listen {port} ssl http2;", f"    listen [::]:{port} ssl http2;",
+         "    ssl_certificate       /data/v2ray.crt;", "    ssl_certificate_key   /data/v2ray.key;",
+         f"    ssl_protocols         {protos};",
+         "    ssl_ciphers           TLS13-AES-256-GCM-SHA384:TLS13-CHACHA20-POLY1305-SHA256:TLS13-AES-128-GCM-SHA256:TLS13-AES-128-CCM-8-SHA256:TLS13-AES-128-CCM-SHA256:EECDH+CHACHA20:EECDH+CHACHA20-draft:EECDH+ECDSA+AES128:EECDH+aRSA+AES128:RSA+AES128:EECDH+ECDSA+AES256:EECDH+aRSA+AES256:RSA+AES256:EECDH+ECDSA+3DES:EECDH+aRSA+3DES:RSA+3DES:!MD5;",
+         f"    server_name           {domain};", "    index index.html index.htm;",
+         "    root  /home/wwwroot/3DCEList;", "    error_page 400 = /400.html;",
+         "    ssl_early_data on;", "    ssl_stapling on;", "    ssl_stapling_verify on;",
+         '    add_header Strict-Transport-Security "max-age=31536000";']
+for ib in inbounds:
+    ss = ib.get("streamSettings", {})
+    if ss.get("network", "ws") != "ws":
+        continue
+    path = (ss.get("wsSettings") or {}).get("path", "/")
+    lines += ["", f"    # inbound {ib.get('tag','')} -> 127.0.0.1:{ib.get('port')}",
+              f"    location {path} {{", "        proxy_redirect off;",
+              "        proxy_read_timeout 1200s;",
+              f"        proxy_pass http://127.0.0.1:{ib.get('port')};",
+              "        proxy_http_version 1.1;",
+              "        proxy_set_header X-Real-IP $remote_addr;",
+              "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+              "        proxy_set_header Upgrade $http_upgrade;",
+              '        proxy_set_header Connection "upgrade";',
+              "        proxy_set_header Host $http_host;",
+              "        proxy_set_header Early-Data $ssl_early_data;", "    }"]
+    print(f"inbound {ib.get('tag','')} 路径 {path} -> 127.0.0.1:{ib.get('port')}")
+lines += ["}", "", "server {", "    listen 80;", "    listen [::]:80;",
+          f"    server_name {domain};", f"    return 301 https://{domain}$request_uri;", "}"]
+if os.path.exists(nginx_path):
+    shutil.copy(nginx_path, nginx_path + ".bak")
+with open(nginx_path, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+print("Nginx 配置已按 config.json 重建（旧配置备份为 v2ray.conf.bak）")
+PYEOF
+    if [[ $? -ne 0 ]]; then
+        echo -e "${Error} ${RedBG} 重建 Nginx 配置失败 ${Font}"
+        return 1
+    fi
+    echo "=== 检查并重启 Nginx / V2Ray ==="
+    if ! /etc/nginx/sbin/nginx -t 2>/dev/null && ! nginx -t; then
+        echo -e "${Error} ${RedBG} Nginx 配置检查失败，上面是具体报错 ${Font}"
+        return 1
+    fi
+    systemctl restart nginx && judge "Nginx 重启"
+    ensure_v2ray_service && systemctl restart v2ray && judge "V2ray 重启"
+    sleep 1
+    echo "=== 内部端口监听 ==="
+    ss -tlnp 2>/dev/null | grep -E 'v2ray|nginx' || netstat -tlnp 2>/dev/null | grep -E 'v2ray|nginx' || true
+    echo "=== 逐个测试 ws 握手（101=正常，502/000=不通）==="
+    V2RAY_CONF="$v2ray_conf" NGINX_CONF="$nginx_conf" python3 - <<'PYEOF'
+import json, os, re, subprocess
+cfg = json.load(open(os.environ["V2RAY_CONF"], encoding="utf-8"))
+old = open(os.environ["NGINX_CONF"], encoding="utf-8").read()
+port = (re.search(r"listen\s+(\d+)\s+ssl", old) or [None, "443"])[1]
+domain = (re.search(r"server_name\s+([^;]+);", old) or [None, ""])[1].strip()
+for ib in cfg.get("inbounds") or []:
+    ss = ib.get("streamSettings", {})
+    if ss.get("network", "ws") != "ws":
+        continue
+    path = (ss.get("wsSettings") or {}).get("path", "/")
+    for label, url in [("直连内部端口", f"http://127.0.0.1:{ib.get('port')}{path}"),
+                       ("经 Nginx", f"https://{domain}:{port}{path}")]:
+        r = subprocess.run(["curl", "-sk", "-o", "/dev/null", "-w", "%{http_code}",
+                            "--max-time", "5", "-H", "Connection: Upgrade",
+                            "-H", "Upgrade: websocket",
+                            "-H", "Sec-WebSocket-Version: 13",
+                            "-H", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", url],
+                           capture_output=True, text=True)
+        print(f"{ib.get('tag','')} {label} {url} -> HTTP {r.stdout.strip() or '000'}")
+PYEOF
+    echo "=== Nginx 错误日志最后 10 行 ==="
+    tail -10 /etc/nginx/logs/error.log 2>/dev/null || true
+}
+
 menu() {
     update_sh
     echo -e "\t V2ray 安装管理脚本 ${Red}[${shell_version}]${Font}"
@@ -2416,6 +2503,7 @@ menu() {
     echo -e "${Green}25.${Font} 启动 Nginx（systemctl start nginx）"
     echo -e "${Green}26.${Font} 停止 Nginx（systemctl stop nginx）"
     echo -e "${Green}27.${Font} 重启 Nginx（systemctl restart nginx）"
+    echo -e "${Green}28.${Font} 一键诊断修复 502（按 config 重建 Nginx 并测试）"
     echo -e "${Green}18.${Font} 退出 \n"
     
 
@@ -2520,6 +2608,9 @@ menu() {
         ;;
     27)
         service_control restart nginx
+        ;;
+    28)
+        diagnose_repair
         ;;
     *)
         echo -e "${RedBG} 输入错误：「$menu_num」不是菜单编号，请重新输入 ${Font}"

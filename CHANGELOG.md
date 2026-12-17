@@ -1,3 +1,6 @@
+## 1.3.9.0（二改，master3 分支）
+- [改] 菜单 28 一键诊断修复 502：按当前 config.json 重建 Nginx location、检查重启 Nginx/V2Ray、逐个测试 ws 握手并显示 Nginx 错误日志
+
 ## 1.3.8.0（二改，master3 分支）
 - [改] 安装时自动进行 MD5 兼容旧版客户端（ws/h2 都自动跑 VMess-fAEAD-disable，失败不中断安装、可选菜单 17 重试）
 
