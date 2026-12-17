@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.4.4.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.4.5.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.4.4.0"
+shell_version="1.4.5.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -443,12 +443,80 @@ ss_method_index() {
 }
 
 # [改] 读取旧配置/未走多配置输入时，补齐单 VMess + direct/blocked，保证生成函数可用
+# [修复] 读取旧配置时识别全部 inbound/outbound/路由，不只第一条直连 VMess
+load_old_multi_config() {
+    [[ -f $v2ray_conf ]] || return 1
+    command -v python3 >/dev/null 2>&1 || return 1
+    local out line kind
+    out=$(V2RAY_CONF="$v2ray_conf" python3 - <<'PYEOF'
+import base64, json, os
+cfg = json.load(open(os.environ["V2RAY_CONF"], encoding="utf-8"))
+inbounds = cfg.get("inbounds") or ([cfg["inbound"]] if "inbound" in cfg else [])
+outbounds = cfg.get("outbounds") or ([cfg["outbound"]] if "outbound" in cfg else [])
+rules = cfg.get("routing", {}).get("rules", [])
+def enc(x):
+    return base64.b64encode(str(x).encode()).decode()
+for ob in outbounds:
+    proto = ob.get("protocol", "")
+    srv = (ob.get("settings", {}).get("servers") or [{}])[0]
+    print("|".join(["OUT", enc(ob.get("tag", "")), enc(proto),
+                     enc(srv.get("address", "")), enc(srv.get("port", "")),
+                     enc(srv.get("method", "")), enc(srv.get("password", ""))]))
+for ib in inbounds:
+    proto = ib.get("protocol", "")
+    ss = ib.get("streamSettings", {})
+    path = (ss.get("wsSettings") or ss.get("httpSettings") or {}).get("path", "")
+    clients = ib.get("settings", {}).get("clients") or [{}]
+    secret = clients[0].get("id", "") if proto == "vmess" else ib.get("settings", {}).get("password", "")
+    method = ib.get("settings", {}).get("method", "")
+    alter = clients[0].get("alterId", 0) if proto == "vmess" else 0
+    out_tag = ""
+    for r in rules:
+        if ib.get("tag", "") in r.get("inboundTag", []):
+            out_tag = r.get("outboundTag", ""); break
+    if not out_tag and outbounds:
+        out_tag = outbounds[0].get("tag", "")
+    print("|".join(["IN", enc(ib.get("tag", "")), enc(proto), enc(ib.get("port", "")),
+                     enc(path), enc(secret), enc(method), enc(alter), enc(out_tag)]))
+PYEOF
+) || return 1
+    [[ -n $out ]] || return 1
+    in_names=(); in_protocols=(); in_ports=(); in_paths=(); in_secrets=(); in_methods=(); in_alter_ids=(); in_outbound_tags=()
+    out_names=(); out_protocols=(); out_addresses=(); out_ports=(); out_methods=(); out_passwords=()
+    local f1 f2 f3 f4 f5 f6 f7 f8
+    while IFS='|' read -r kind f1 f2 f3 f4 f5 f6 f7 f8; do
+        if [[ $kind == "OUT" ]]; then
+            out_names+=("$(echo "$f1" | base64 -d)")
+            out_protocols+=("$(echo "$f2" | base64 -d)")
+            out_addresses+=("$(echo "$f3" | base64 -d)")
+            out_ports+=("$(echo "$f4" | base64 -d)")
+            out_methods+=("$(echo "$f5" | base64 -d)")
+            out_passwords+=("$(echo "$f6" | base64 -d)")
+        elif [[ $kind == "IN" ]]; then
+            in_names+=("$(echo "$f1" | base64 -d)")
+            in_protocols+=("$(echo "$f2" | base64 -d)")
+            in_ports+=("$(echo "$f3" | base64 -d)")
+            in_paths+=("$(echo "$f4" | base64 -d)")
+            in_secrets+=("$(echo "$f5" | base64 -d)")
+            in_methods+=("$(echo "$f6" | base64 -d)")
+            in_alter_ids+=("$(echo "$f7" | base64 -d)")
+            in_outbound_tags+=("$(echo "$f8" | base64 -d)")
+        fi
+    done <<<"$out"
+    [[ ${#in_names[@]} -gt 0 && ${#out_names[@]} -gt 0 ]] || return 1
+    echo -e "${OK} ${GreenBG} 已读取旧配置：${#in_names[@]} 个 inbound、${#out_names[@]} 个 outbound ${Font}"
+    sync_legacy_vars
+    return 0
+}
 ensure_default_multi_config() {
     if [[ ${#in_names[@]} -gt 0 && ${#out_names[@]} -gt 0 ]]; then
         sync_legacy_vars
         return 0
     fi
-    # 读取旧配置或直接回车走默认时，生成单 VMess + direct/blocked
+    # [修复] 读取旧配置先识别全部 inbound/outbound，识别不到才走单条默认
+    if [[ "on" == "$old_config_status" ]] && load_old_multi_config; then
+        return 0
+    fi
     if [[ "on" == "$old_config_status" && -f $v2ray_qr_config_file ]]; then
         camouflage="$(info_extraction '\"path\"')"
         UUID="$(info_extraction '\"id\"')"

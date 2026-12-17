@@ -1,3 +1,6 @@
+## 1.4.5.0（二改，master3 分支）
+- [修复] 读取旧配置识别全部 inbound/outbound/路由（从旧 config.json 读入数组），不再只生效第一条直连 VMess
+
 ## 1.4.4.0（二改，master3 分支）
 - [改] 安装 V2Ray 恢复 master2 原版原封不动：原 v2ray_install（拉 wulabing v2ray.sh、bash v2ray.sh --force），去掉直连兜底与版本固定；v2ray.sh 文件恢复 master2 原版
 
