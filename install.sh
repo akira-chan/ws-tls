@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.1.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.3.2.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.1.0"
+shell_version="1.3.2.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -563,7 +563,7 @@ multi_config_input() {
         local use_multi_exit
         echo -e "\n--- 出口设置 ---"
         echo "默认出口 direct：直接用这台机器的 IP 出，不需要 Shadowsocks 出口。"
-        read -rp "是否设置多出口（逐个手动填 Shadowsocks 中转 IP）？[y/N]（default:N 直接出）：" use_multi_exit
+        read -rp "是否设置多出口（每个出口可选 direct 本机 IP 或 Shadowsocks 中转 IP）？[y/N]（default:N 直接出）：" use_multi_exit
         if [[ ! $use_multi_exit =~ ^[yY] ]]; then
             out_names=("direct" "blocked")
             out_protocols=("freedom" "blackhole")
@@ -573,57 +573,84 @@ multi_config_input() {
             done
             echo "已设置默认出口：direct（本机 IP 直接出），全部 inbound 都走 direct。"
         else
-            local transit_count
+            # [改] 每个出口逐个选类型：1=direct 本机 IP 直接出，2=Shadowsocks 中转 IP
+            local exit_count direct_count=0 transit_count=0 has_direct=0
             while true; do
-                read -rp "请输入 Shadowsocks 中转出口数量（default:$in_count，1-18）：" transit_count
-                transit_count=${transit_count:-$in_count}
-                [[ $transit_count =~ ^[0-9]+$ ]] && ((transit_count >= 1 && transit_count <= 18)) && break
+                read -rp "请输入出口数量（default:$in_count，1-18）：" exit_count
+                exit_count=${exit_count:-$in_count}
+                [[ $exit_count =~ ^[0-9]+$ ]] && ((exit_count >= 1 && exit_count <= 18)) && break
                 echo -e "${RedBG} 数量请输入 1-18 的数字 ${Font}"
             done
             local last_ss_port=8388 last_ss_method="aes-256-gcm" last_ss_password=""
-            for ((j = 1; j <= transit_count; j++)); do
-                echo -e "\n--- 中转出口 $j/$transit_count（Shadowsocks）---"
-                if [[ $j -eq 1 ]]; then def_name="transit"; else def_name="transit$((j - 1))"; fi
+            for ((j = 1; j <= exit_count; j++)); do
+                echo -e "\n--- 第 $j 个出口 / 共 $exit_count 个 ---"
+                # 第一个出口默认 direct 本机 IP，后面的默认 Shadowsocks 中转，都可改选
+                if [[ $j -eq 1 ]]; then choice=1; else choice=2; fi
+                echo "请选择这个出口的类型：1: direct（本机 IP 直接出）  2: shadowsocks（手动填中转 IP）"
+                read -rp "请输入（default:$choice）：" choice_input
+                choice=${choice_input:-$choice}
+                local oproto="freedom"
+                [[ $choice == "2" ]] && oproto="shadowsocks"
+                if [[ $oproto == "freedom" ]]; then
+                    direct_count=$((direct_count + 1)); has_direct=1
+                    if [[ $direct_count -eq 1 ]]; then def_name="direct"; else def_name="direct$((direct_count - 1))"; fi
+                else
+                    transit_count=$((transit_count + 1))
+                    if [[ $transit_count -eq 1 ]]; then def_name="transit"; else def_name="transit$((transit_count - 1))"; fi
+                fi
                 out_name_exists "$def_name" && def_name="${def_name}-$j"
                 while true; do
-                    read -rp "请输入这个 outbound 的名字/tag（default:$def_name）：" name
+                    read -rp "请输入这个出口的名字/tag（default:$def_name）：" name
                     name=${name:-$def_name}
                     if valid_name "$name" && ! out_name_exists "$name"; then break; fi
                     echo -e "${RedBG} 名字为空、含引号/反斜杠或与已有 outbound 重复，请重新输入 ${Font}"
                 done
                 addr=""; oport=""; method=""; secret=""
-                while [[ -z $addr ]]; do
-                    read -rp "请输入这个 outbound 的 Shadowsocks 中转 IP/地址（手动设置）：" addr
-                done
-                while true; do
-                    read -rp "请输入 Shadowsocks 端口（default:$last_ss_port）：" oport
-                    oport=${oport:-$last_ss_port}
-                    is_port "$oport" && break
-                    echo -e "${RedBG} 端口不合法 ${Font}"
-                done
-                choose_ss_method "$(ss_method_index "$last_ss_method")"
-                method=$REPLY_METHOD
-                if [[ -n $last_ss_password ]]; then
-                    read -rp "请输入 Shadowsocks 密码（留空沿用上一个 outbound 的密码）：" secret
-secret=${secret:-$last_ss_password}
-                else
-                    while [[ -z $secret ]]; do
-                        read -rp "请输入 Shadowsocks 密码：" secret
+                if [[ $oproto == "shadowsocks" ]]; then
+                    while [[ -z $addr ]]; do
+                        read -rp "请输入这个出口的 Shadowsocks 中转 IP/地址（手动设置）：" addr
                     done
+                    while true; do
+                        read -rp "请输入 Shadowsocks 端口（default:$last_ss_port）：" oport
+                        oport=${oport:-$last_ss_port}
+                        is_port "$oport" && break
+                        echo -e "${RedBG} 端口不合法 ${Font}"
+                    done
+                    choose_ss_method "$(ss_method_index "$last_ss_method")"
+                    method=$REPLY_METHOD
+                    if [[ -n $last_ss_password ]]; then
+                        read -rp "请输入 Shadowsocks 密码（留空沿用上一个出口的密码）：" secret
+                        secret=${secret:-$last_ss_password}
+                    else
+                        while [[ -z $secret ]]; do
+                            read -rp "请输入 Shadowsocks 密码：" secret
+                        done
+                    fi
+                    last_ss_port=$oport; last_ss_method=$method; last_ss_password=$secret
+                else
+                    echo "出口「$name」= direct，直接用这台机器的 IP 出。"
                 fi
-                last_ss_port=$oport; last_ss_method=$method; last_ss_password=$secret
-                out_names+=("$name"); out_protocols+=("shadowsocks"); out_addresses+=("$addr")
+                out_names+=("$name"); out_protocols+=("$oproto"); out_addresses+=("$addr")
                 out_ports+=("$oport"); out_methods+=("$method"); out_passwords+=("$secret")
             done
-            # 多出口时也始终保留 direct（本机 IP 直接出）和 blocked，随时可选
-            out_names+=("direct" "blocked")
-            out_protocols+=("freedom" "blackhole")
-            out_addresses+=("" ""); out_ports+=("" ""); out_methods+=("" ""); out_passwords+=("" "")
+            # 一个 direct 都没选时，末尾补一个 direct，保证本机 IP 出口始终可选；blocked 始终保留
+            if [[ $has_direct -eq 0 ]]; then
+                out_names+=("direct"); out_protocols+=("freedom")
+                out_addresses+=(""); out_ports+=(""); out_methods+=(""); out_passwords+=("")
+            fi
+            out_names+=("blocked"); out_protocols+=("blackhole")
+            out_addresses+=(""); out_ports+=(""); out_methods+=(""); out_passwords+=("")
 
             echo -e "\n--- 路由：每个 inbound 走哪个出口 ---"
             for ((i = 0; i < ${#in_names[@]}; i++)); do
-                # 默认按顺序对应中转出口，超出则走 direct 本机 IP
-                if [[ $i -lt $transit_count ]]; then default_out=$((i + 1)); else default_out=$((transit_count + 1)); fi
+                # 默认按顺序对应出口（第 1 个 inbound 走第 1 个出口），超出则走第一个 direct
+                if [[ $i -lt $exit_count ]]; then default_out=$((i + 1));
+                else
+                    default_out=1
+                    for ((j = 0; j < ${#out_protocols[@]}; j++)); do
+                        [[ ${out_protocols[$j]} == "freedom" ]] && { default_out=$((j + 1)); break; }
+                    done
+                fi
                 for ((j = 0; j < ${#out_names[@]}; j++)); do
                     local out_label="${out_protocols[$j]}"
                     [[ ${out_protocols[$j]} == "freedom" ]] && out_label="freedom，本机 IP 直接出"

@@ -8,10 +8,10 @@ Vmess+websocket+TLS+Nginx+Website
 wget -N --no-check-certificate -q -O install.sh "https://raw.githubusercontent.com/akira-chan/ws-tls/master3/install.sh" && chmod +x install.sh && bash install.sh
 ```
 
-### 多 inbound / outbound（1.3.1.0）
+### 多 inbound / outbound（1.3.2.0）
 安装时可逐个添加多个 inbound 和 outbound，每个都有名字输入框（名字即配置里的 `tag`，可中文，不能重复）：
 * inbound 默认 `vmess`（也可改 `shadowsocks`），每个独立名字、伪装路径、内部端口（默认在上一个基础上 +1）；`alterId` 安装时统一输入（默认 0，旧客户端兼容可填手动配置里的数值）
-* 出口默认 `direct` 本机 IP 直接出，不设置多出口时走原版逻辑、不需要 SS 出口；设置多出口才逐个手动填 Shadowsocks 中转 IP（名字默认 `transit`、`transit1`…，端口/加密/密码默认沿用上一个），`direct` 始终保留可选
+* 出口默认 `direct` 本机 IP 直接出，不设置多出口时走原版逻辑、不需要 SS 出口；设置多出口时每个出口逐个选类型：`direct` 本机 IP 直接出（名字默认 `direct`、`direct1`…）或 Shadowsocks 中转 IP（名字默认 `transit`、`transit1`…，端口/加密/密码默认沿用上一个）；第一个出口默认 direct，后面的默认 SS
 * 路由：不设多出口全部走 `direct`；设多出口默认按顺序对应中转出口，也可逐个改选 `direct` 本机 IP
 * ws 模式下 Nginx 按每个 inbound 同步生成 `location`，不会漏掉后面的 inbound
 * 安装后随时添加：菜单 20 添加 inbound（UUID 自动随机生成、路径可留空随机、生成新客户端链接并写入信息文件、同步 Nginx），菜单 21 添加 outbound（手动填中转 IP，可把已有 inbound 改走新 outbound）；添加后先自动重启 Nginx，再自动重启 V2Ray
@@ -78,7 +78,7 @@ Nginx 目录： `/etc/nginx`
 证书文件: `/data/v2ray.key 和 /data/v2ray.crt` 请注意证书权限设置
 
 
-## 一台机器多出口（1.3.1.0）
+## 一台机器多出口（1.3.2.0）
 
 结构：一台机器，Nginx 对外 443，按路径转发到本机多个 inbound；出口由 outbound 决定。
 
@@ -89,5 +89,5 @@ Nginx 目录： `/etc/nginx`
 ```
 
 * 安装时先问是否设置多出口：默认否，走原版逻辑，全部 inbound 走 `direct` 本机 IP 直接出，不问 SS。
-* 选是才逐个填中转 IP（transit/transit1/...），`direct` 始终保留，路由时每个 inbound 可选 direct 或某个 transit。
+* 选是则逐个设置出口：第一个出口、第二个出口……每个都可选 direct 本机 IP 或 SS 中转 IP，路由默认按顺序对应。
 * 所有 ws inbound 只监听 `127.0.0.1`，不对外、不连别的 v2ray；h2 模式无 Nginx，inbound 直接对外监听。
