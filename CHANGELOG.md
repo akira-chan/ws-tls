@@ -1,3 +1,7 @@
+## 1.3.4.0（二改，master3 分支）
+- [修复] v2ray.service not found：不再先删旧服务/配置，装完校验 core 二进制，unit 缺失时自动补写并 daemon-reload
+- [修复] VMess 只显示一条：每个 VMess inbound 都生成二维码/链接，显示信息从当前配置列全部 VMess
+
 ## 1.3.3.0（二改，master3 分支）
 - [改] 多出口提示改为「请输入需要的出口数」，再逐个选 1=direct 直接出 / 2=SS 中转
 

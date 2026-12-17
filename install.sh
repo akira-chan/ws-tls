@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.3.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.3.4.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.3.0"
+shell_version="1.3.4.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -1315,22 +1315,54 @@ web_camouflage() {
     judge "web 站点伪装"
 }
 
+# [修复] v2ray.service 不存在时自动补写 unit 并 daemon-reload（core 下载失败/旧服务被删时不再报 Unit not found）
+ensure_v2ray_service() {
+    if [[ ! -f $v2ray_systemd_file ]]; then
+        if [[ ! -x /usr/local/bin/v2ray ]]; then
+            echo -e "${Error} ${RedBG} 未找到 /usr/local/bin/v2ray，V2Ray core 没有装上，请重新运行菜单 1 安装（检查网络能否下载 core）${Font}"
+            return 1
+        fi
+        mkdir -p "$(dirname "$v2ray_systemd_file")" /etc/v2ray /var/log/v2ray
+        cat >"$v2ray_systemd_file" <<'EOF'
+[Unit]
+Description=V2Ray Service
+After=network.target nss-lookup.target
+
+[Service]
+User=root
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+Environment=V2RAY_LOCATION_ASSET=/usr/local/lib/v2ray/
+ExecStart=/usr/local/bin/v2ray -config /etc/v2ray/config.json
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        echo -e "${OK} ${GreenBG} 已补写 $v2ray_systemd_file ${Font}"
+    fi
+    systemctl daemon-reload
+}
+
 v2ray_install() {
     if [[ -d /root/v2ray ]]; then
         rm -rf /root/v2ray
     fi
-    if [[ -d /etc/v2ray ]]; then
-        rm -rf /etc/v2ray
-    fi
+    # [修复] 不再先删 /etc/v2ray 和 v2ray.service：core 下载失败时旧配置/旧服务还在，不会 Unit not found
     mkdir -p /root/v2ray
     cd /root/v2ray || exit
     wget -N --no-check-certificate https://raw.githubusercontent.com/${github_repo}/${github_branch}/v2ray.sh
 
     if [[ -f v2ray.sh ]]; then
-        rm -rf $v2ray_systemd_file
-        systemctl daemon-reload
         bash v2ray.sh --force
         judge "安装 V2ray"
+        # [修复] v2ray.sh 下载 core 失败时也会 exit 0，必须校验二进制和服务文件真的存在
+        if [[ ! -x /usr/local/bin/v2ray ]]; then
+            echo -e "${Error} ${RedBG} V2Ray core 没有装上（/usr/local/bin/v2ray 不存在），多半是下载 core 失败，请检查网络后重新运行菜单 1 ${Font}"
+            exit 4
+        fi
+        ensure_v2ray_service || exit 4
     else
         echo -e "${Error} ${RedBG} V2ray 安装文件下载失败，请检查下载地址是否可用 ${Font}"
         exit 4
@@ -1750,6 +1782,7 @@ restart_nginx_then_v2ray() {
         systemctl restart nginx
         judge "Nginx 自动重启"
     fi
+    ensure_v2ray_service || return 1
     systemctl restart v2ray
     judge "V2ray 自动重启"
 }
@@ -1762,6 +1795,7 @@ start_process_systemd() {
         systemctl restart nginx
         judge "Nginx 启动"
     fi
+    ensure_v2ray_service || return 1
     systemctl restart v2ray
     judge "V2ray 启动"
 }
@@ -1865,13 +1899,29 @@ vmess_qr_config_h2() {
 EOF
 }
 
+# [修复] 每个 VMess inbound 都生成二维码和链接，不只显示第一个
 vmess_qr_link_image() {
-    vmess_link="vmess://$(base64 -w 0 $v2ray_qr_config_file)"
-    {
-        echo -e "$Red 二维码: $Font"
-        echo -n "${vmess_link}" | qrencode -o - -t utf8
-        echo -e "${Red} URL导入链接:${vmess_link} ${Font}"
-    } >>"${v2ray_info_file}"
+    local i ext_port vmess_json
+    if [[ ${#in_names[@]} -eq 0 ]]; then
+        vmess_link="vmess://$(base64 -w 0 $v2ray_qr_config_file)"
+        {
+            echo -e "$Red 二维码: $Font"
+            echo -n "${vmess_link}" | qrencode -o - -t utf8
+            echo -e "${Red} URL导入链接:${vmess_link} ${Font}"
+        } >>"${v2ray_info_file}"
+        return 0
+    fi
+    for ((i = 0; i < ${#in_names[@]}; i++)); do
+        [[ ${in_protocols[$i]} != "vmess" ]] && continue
+        if [[ "$shell_mode" == "h2" ]]; then ext_port=${in_ports[$i]}; else ext_port=$port; fi
+        vmess_json="{\"v\":\"2\",\"ps\":\"$(json_escape "${in_names[$i]}")\",\"add\":\"${domain}\",\"port\":\"${ext_port}\",\"id\":\"${in_secrets[$i]}\",\"aid\":\"${in_alter_ids[$i]:-0}\",\"net\":\"$([[ "$shell_mode" == "h2" ]] && echo h2 || echo ws)\",\"type\":\"none\",\"host\":\"${domain}\",\"path\":\"${in_paths[$i]}\",\"tls\":\"tls\"}"
+        vmess_link="vmess://$(printf '%s' "$vmess_json" | base64 -w 0)"
+        {
+            echo -e "$Red VMess「${in_names[$i]}」二维码: $Font"
+            echo -n "${vmess_link}" | qrencode -o - -t utf8
+            echo -e "${Red} VMess「${in_names[$i]}」URL导入链接:${vmess_link} ${Font}"
+        } >>"${v2ray_info_file}"
+    done
 }
 
 vmess_quan_link_image() {
@@ -1953,8 +2003,13 @@ basic_information() {
     } >"${v2ray_info_file}"
 }
 
+# [修复] 显示信息时从当前 config.json 列出全部 VMess，不只信息文件里的一条
 show_information() {
-    cat "${v2ray_info_file}"
+    if [[ -f $v2ray_conf ]]; then
+        show_existing_information
+    else
+        cat "${v2ray_info_file}"
+    fi
 }
 
 ssl_judge_and_install() {
@@ -2226,6 +2281,8 @@ modify_camouflage_path() {
 # [改] 菜单 22-27 服务控制：启动/停止/重启 V2Ray 与 Nginx
 service_control() {
     local action=$1 service=$2
+    # [修复] 操作 v2ray 前先确保 unit 存在，缺失时自动补写
+    [[ $service == "v2ray" ]] && { ensure_v2ray_service || return 1; }
     if [[ $service == "nginx" && $action != "stop" ]]; then
         if [[ -x /etc/nginx/sbin/nginx ]] && ! /etc/nginx/sbin/nginx -t -c "${nginx_dir}/conf/nginx.conf"; then
             echo -e "${Error} ${RedBG} Nginx 配置检查失败，未执行 $action nginx ${Font}"
