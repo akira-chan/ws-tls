@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.2.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.3.3.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.2.0"
+shell_version="1.3.3.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -576,7 +576,7 @@ multi_config_input() {
             # [改] 每个出口逐个选类型：1=direct 本机 IP 直接出，2=Shadowsocks 中转 IP
             local exit_count direct_count=0 transit_count=0 has_direct=0
             while true; do
-                read -rp "请输入出口数量（default:$in_count，1-18）：" exit_count
+                read -rp "请输入需要的出口数（default:$in_count，1-18）：" exit_count
                 exit_count=${exit_count:-$in_count}
                 [[ $exit_count =~ ^[0-9]+$ ]] && ((exit_count >= 1 && exit_count <= 18)) && break
                 echo -e "${RedBG} 数量请输入 1-18 的数字 ${Font}"
