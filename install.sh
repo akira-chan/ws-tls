@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.5.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.3.6.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.5.0"
+shell_version="1.3.6.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -371,6 +371,21 @@ random_internal_port() {
     done
 }
 
+# [修复] 编号选择输错检测：非数字/超出范围时报错并返回重新输入，不再静默用默认值
+# 用法 ask_choice 默认编号 最小编号 最大编号，结果放在 REPLY_CHOICE
+ask_choice() {
+    local def=$1 min=$2 max=$3 input
+    while true; do
+        read -rp "请输入编号（default:$def）：" input
+        input=${input:-$def}
+        if [[ $input =~ ^[0-9]+$ ]] && ((input >= min && input <= max)); then
+            REPLY_CHOICE=$input
+            return 0
+        fi
+        echo -e "${RedBG} 输入错误：「$input」不是 $min-$max 的编号，请重新输入 ${Font}"
+    done
+}
+
 # 结果放在 REPLY_METHOD
 # [改] SS 加密选择，$1 是默认编号，添加多个中转 IP 时沿用上一个的选择
 choose_ss_method() {
@@ -381,8 +396,9 @@ choose_ss_method() {
     echo "3: chacha20-ietf-poly1305"
     echo "4: chacha20-poly1305"
     echo "5: none"
-    read -rp "请输入（default:$def）：" choice
-    case ${choice:-$def} in
+    ask_choice "$def" 1 5
+    choice=$REPLY_CHOICE
+    case $choice in
     2) REPLY_METHOD="aes-128-gcm" ;;
     3) REPLY_METHOD="chacha20-ietf-poly1305" ;;
     4) REPLY_METHOD="chacha20-poly1305" ;;
@@ -490,10 +506,9 @@ multi_config_input() {
 
         for ((i = 1; i <= in_count; i++)); do
             echo -e "\n--- inbound $i/$in_count ---"
-            choice=1
             echo "请选择 inbound 协议：1: vmess  2: shadowsocks"
-            read -rp "请输入编号（default:$choice）：" choice_input
-            choice=${choice_input:-$choice}
+            ask_choice 1 1 2
+            choice=$REPLY_CHOICE
             local proto="vmess"
             [[ $choice == "2" ]] && proto="shadowsocks"
             if [[ $proto == "vmess" ]]; then def_name="vmess-in"; else def_name="ss-in"; fi
@@ -564,7 +579,11 @@ multi_config_input() {
         local use_multi_exit
         echo -e "\n--- 出口设置 ---"
         echo "默认出口 direct：直接用这台机器的 IP 出，不需要 Shadowsocks 出口。"
-        read -rp "是否设置多出口（每个出口可选 direct 本机 IP 或 Shadowsocks 中转 IP）？[y/N]（default:N 直接出）：" use_multi_exit
+        while true; do
+            read -rp "是否设置多出口（每个出口可选 direct 本机 IP 或 Shadowsocks 中转 IP）？[y/N]（default:N 直接出）：" use_multi_exit
+            [[ -z $use_multi_exit || $use_multi_exit =~ ^[yYnN]$ ]] && break
+            echo -e "${RedBG} 输入错误：「$use_multi_exit」不是 y 或 n，请重新输入 ${Font}"
+        done
         if [[ ! $use_multi_exit =~ ^[yY] ]]; then
             out_names=("direct" "blocked")
             out_protocols=("freedom" "blackhole")
@@ -588,8 +607,8 @@ multi_config_input() {
                 # 第一个出口默认 direct 本机 IP，后面的默认 Shadowsocks 中转，都可改选
                 if [[ $j -eq 1 ]]; then choice=1; else choice=2; fi
                 echo "请选择这个出口的类型：1: direct（本机 IP 直接出）  2: shadowsocks（手动填中转 IP）"
-                read -rp "请输入编号（default:$choice）：" choice_input
-                choice=${choice_input:-$choice}
+                ask_choice "$choice" 1 2
+                choice=$REPLY_CHOICE
                 local oproto="freedom"
                 [[ $choice == "2" ]] && oproto="shadowsocks"
                 if [[ $oproto == "freedom" ]]; then
@@ -679,9 +698,15 @@ multi_config_input() {
                 echo "outbound: ${out_names[$j]}  ${out_protocols[$j]}"
             fi
         done
-        read -rp "确认使用以上配置继续安装？[Y/n]：" confirm
+        while true; do
+            read -rp "确认使用以上配置继续安装？[Y/n]：" confirm
+            case ${confirm:-Y} in
+            [yY] | [nN]) break ;;
+            *) echo -e "${RedBG} 输入错误：「$confirm」不是 y 或 n，请重新输入 ${Font}" ;;
+            esac
+        done
         case ${confirm:-Y} in
-        [yY][eE][sS] | [yY]) break ;;
+        [yY]) break ;;
         *) echo "重新输入多 inbound / outbound 配置" ;;
         esac
     done
@@ -895,15 +920,21 @@ def ask_name(kind, existing, default):
         if name and not name.isdigit() and '"' not in name and "\\" not in name and name not in existing:
             return name
         print("名字为空、纯数字、含引号/反斜杠或重复，请重新输入（留空用默认名）")
+def ask_choice(default, lo, hi, prompt="请输入编号"):
+    # [修复] 输错报错并返回重新输入
+    while True:
+        sel = input(f"{prompt}（default:{default}）：").strip() or str(default)
+        if sel.isdigit() and lo <= int(sel) <= hi:
+            return int(sel)
+        print(f"输入错误：「{sel}」不是 {lo}-{hi} 的编号，请重新输入")
 def ask_ss_method():
     methods = ["aes-256-gcm", "aes-128-gcm", "chacha20-ietf-poly1305", "chacha20-poly1305", "none"]
     print("请选择 Shadowsocks 加密方式：" + "  ".join(f"{i+1}: {m}" for i, m in enumerate(methods)))
-    sel = input("请输入（default:1）：").strip() or "1"
-    return methods[int(sel) - 1] if sel.isdigit() and 1 <= int(sel) <= len(methods) else methods[0]
+    return methods[ask_choice(1, 1, len(methods)) - 1]
 if mode == "add_outbound":
     print("请选择 outbound 协议：1: freedom（本机 IP 直接出）  2: blackhole（阻断）  3: shadowsocks（手动填中转 IP）")
-    sel = input("请输入（default:3）：").strip() or "3"
-    proto = {"1": "freedom", "2": "blackhole"}.get(sel, "shadowsocks")
+    sel = ask_choice(3, 1, 3)
+    proto = {1: "freedom", 2: "blackhole"}.get(sel, "shadowsocks")
     existing = [x.get("tag", "") for x in outbounds]
     default = "direct" if proto == "freedom" else "blocked" if proto == "blackhole" else "transit"
     n = 1
@@ -915,9 +946,11 @@ if mode == "add_outbound":
         addr = ""
         while not addr:
             addr = input("请输入这个 outbound 的 Shadowsocks 中转 IP/地址（手动设置）：").strip()
-        port_s = input("请输入 Shadowsocks 端口（default:8388）：").strip() or "8388"
-        if not port_s.isdigit() or not (1 <= int(port_s) <= 65535):
-            print("端口不合法"); sys.exit(1)
+        while True:
+            port_s = input("请输入 Shadowsocks 端口（default:8388）：").strip() or "8388"
+            if port_s.isdigit() and 1 <= int(port_s) <= 65535:
+                break
+            print(f"输入错误：「{port_s}」不是合法端口，请重新输入")
         method = ask_ss_method()
         password = ""
         while not password:
@@ -927,9 +960,9 @@ if mode == "add_outbound":
     # 可选：把某个已有 inbound 改走这个新 outbound
     for idx, ib in enumerate(inbounds, 1):
         print(f"{idx}: {ib.get('tag','(无名字)')}  {ib.get('protocol','')}")
-    sel = input("把哪个 inbound 改走这个新 outbound？输入编号，0=不改（default:0）：").strip() or "0"
-    if sel.isdigit() and 1 <= int(sel) <= len(inbounds):
-        tag = inbounds[int(sel) - 1].get("tag", "")
+    sel = ask_choice(0, 0, len(inbounds), "把哪个 inbound 改走这个新 outbound？输入编号，0=不改")
+    if 1 <= sel <= len(inbounds):
+        tag = inbounds[sel - 1].get("tag", "")
         rules = cfg.setdefault("routing", {}).setdefault("rules", [])
         for r in rules:
             if tag in r.get("inboundTag", []):
@@ -941,8 +974,7 @@ if mode == "add_outbound":
 if mode == "add_inbound":
     shell_mode = os.environ.get("SHELL_MODE", "ws")
     print("请选择 inbound 协议：1: vmess  2: shadowsocks")
-    sel = input("请输入（default:1）：").strip() or "1"
-    proto = "shadowsocks" if sel == "2" else "vmess"
+    proto = "shadowsocks" if ask_choice(1, 1, 2) == 2 else "vmess"
     existing = [x.get("tag", "") for x in inbounds]
     default = "ss-in" if proto == "shadowsocks" else "vmess-in"
     n = 1
@@ -970,9 +1002,11 @@ if mode == "add_inbound":
     if shell_mode != "h2":
         ib["listen"] = "127.0.0.1"
     if proto == "vmess":
-        alter = input("请输入 alterId（default:0，旧客户端兼容可填如 237）：").strip() or "0"
-        if not alter.isdigit():
-            print("alterId 不合法"); sys.exit(1)
+        while True:
+            alter = input("请输入 alterId（default:0，旧客户端兼容可填如 237）：").strip() or "0"
+            if alter.isdigit() and int(alter) <= 65535:
+                break
+            print(f"输入错误：「{alter}」不是合法 alterId，请重新输入")
         uid = str(uuid.uuid4())
         ib["settings"] = {"clients": [{"id": uid, "alterId": int(alter)}]}
         print("已随机生成 UUID:", uid)
@@ -991,10 +1025,8 @@ if mode == "add_inbound":
         print(f"{idx}: {ob.get('tag','(无名字)')}  {ob.get('protocol','')}")
     # [改] 默认出口 direct 本机 IP 直接出
     def_out = next((idx + 1 for idx, ob in enumerate(outbounds) if ob.get("protocol") == "freedom"), 1)
-    sel = input(f"这个 inbound 走哪个出口？输入编号（default:{def_out}）：").strip() or str(def_out)
-    if not sel.isdigit() or not (1 <= int(sel) <= len(outbounds)):
-        print("编号超出范围"); sys.exit(1)
-    out_tag = outbounds[int(sel) - 1].get("tag", "")
+    sel = ask_choice(def_out, 1, len(outbounds), "这个 inbound 走哪个出口？输入编号")
+    out_tag = outbounds[sel - 1].get("tag", "")
     inbounds.append(ib)
     cfg.setdefault("routing", {}).setdefault("rules", []).append(
         {"type": "field", "inboundTag": [name], "outboundTag": out_tag})
@@ -1073,10 +1105,8 @@ if mode == "add_inbound":
     sys.exit(0)
 for idx, ib in enumerate(inbounds, 1):
     print(f"{idx}: {ib.get('tag', '(无名字)')}  {ib.get('protocol','')}  端口 {ib.get('port','')}  路径 {path_of(ib)}")
-sel = input("请选择要修改的 inbound 编号（default:1）：").strip() or "1"
-if not sel.isdigit() or not (1 <= int(sel) <= len(inbounds)):
-    print("编号超出范围"); sys.exit(1)
-ib = inbounds[int(sel) - 1]
+sel = ask_choice(1, 1, len(inbounds), "请选择要修改的 inbound 编号")
+ib = inbounds[sel - 1]
 first_vmess = next((x for x in inbounds if x.get("protocol") == "vmess"), None)
 def update_qr(key, value):
     if ib is first_vmess and qr_path and os.path.exists(qr_path):
@@ -1941,8 +1971,8 @@ vmess_link_image_choice() {
         echo "请选择生成的链接种类"
         echo "1: V2RayNG/V2RayN"
         echo "2: quantumult"
-        read -rp "请输入：" link_version
-        [[ -z ${link_version} ]] && link_version=1
+        ask_choice 1 1 2
+        link_version=$REPLY_CHOICE
         if [[ $link_version == 1 ]]; then
             vmess_qr_link_image
         elif [[ $link_version == 2 ]]; then
@@ -2070,8 +2100,8 @@ tls_type() {
         echo "1: TLS1.1 TLS1.2 and TLS1.3（兼容模式）"
         echo "2: TLS1.2 and TLS1.3 (兼容模式)"
         echo "3: TLS1.3 only"
-        read -rp "请输入：" tls_version
-        [[ -z ${tls_version} ]] && tls_version=3
+        ask_choice 3 1 3
+        tls_version=$REPLY_CHOICE
         if [[ $tls_version == 3 ]]; then
             sed -i 's/ssl_protocols.*/ssl_protocols         TLSv1.3;/' $nginx_conf
             echo -e "${OK} ${GreenBG} 已切换至 TLS1.3 only ${Font}"
@@ -2443,7 +2473,8 @@ menu() {
         service_control restart nginx
         ;;
     *)
-        echo -e "${RedBG}请输入正确的数字${Font}"
+        echo -e "${RedBG} 输入错误：「$menu_num」不是菜单编号，请重新输入 ${Font}"
+        menu
         ;;
     esac
 }
