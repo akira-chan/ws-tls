@@ -1,3 +1,6 @@
+## 1.4.4.0（二改，master3 分支）
+- [改] 安装 V2Ray 恢复 master2 原版原封不动：原 v2ray_install（拉 wulabing v2ray.sh、bash v2ray.sh --force），去掉直连兜底与版本固定；v2ray.sh 文件恢复 master2 原版
+
 ## 1.4.3.0（二改，master3 分支）
 - [修复] 固定旧版 V2Ray core v4.45.2（同最初脚本旧式 -config 启动），不再装最新版 core；unit 启动命令保持旧式
 
