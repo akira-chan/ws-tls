@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.3.4.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.3.5.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.3.4.0"
+shell_version="1.3.5.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -320,7 +320,8 @@ is_port() {
 }
 
 valid_name() {
-    [[ -n $1 && $1 != *\"* && $1 != *\\* && ${#1} -le 64 ]]
+    # [修复] 名字不能是纯数字，避免把选类型的编号误填进名字框（如 outbound 名字变成 "2"）
+    [[ -n $1 && $1 != *\"* && $1 != *\\* && ${#1} -le 64 && ! $1 =~ ^[0-9]+$ ]]
 }
 
 in_name_exists() {
@@ -491,7 +492,7 @@ multi_config_input() {
             echo -e "\n--- inbound $i/$in_count ---"
             choice=1
             echo "请选择 inbound 协议：1: vmess  2: shadowsocks"
-            read -rp "请输入（default:$choice）：" choice_input
+            read -rp "请输入编号（default:$choice）：" choice_input
             choice=${choice_input:-$choice}
             local proto="vmess"
             [[ $choice == "2" ]] && proto="shadowsocks"
@@ -501,7 +502,7 @@ multi_config_input() {
                 read -rp "请输入这个 inbound 的名字/tag（default:$def_name）：" name
                 name=${name:-$def_name}
                 if valid_name "$name" && ! in_name_exists "$name"; then break; fi
-                echo -e "${RedBG} 名字为空、含引号/反斜杠或与已有 inbound 重复，请重新输入 ${Font}"
+                echo -e "${RedBG} 名字为空、纯数字、含引号/反斜杠或与已有 inbound 重复，请重新输入（留空用默认名） ${Font}"
             done
             while true; do
                 local def_path
@@ -587,7 +588,7 @@ multi_config_input() {
                 # 第一个出口默认 direct 本机 IP，后面的默认 Shadowsocks 中转，都可改选
                 if [[ $j -eq 1 ]]; then choice=1; else choice=2; fi
                 echo "请选择这个出口的类型：1: direct（本机 IP 直接出）  2: shadowsocks（手动填中转 IP）"
-                read -rp "请输入（default:$choice）：" choice_input
+                read -rp "请输入编号（default:$choice）：" choice_input
                 choice=${choice_input:-$choice}
                 local oproto="freedom"
                 [[ $choice == "2" ]] && oproto="shadowsocks"
@@ -603,7 +604,7 @@ multi_config_input() {
                     read -rp "请输入这个出口的名字/tag（default:$def_name）：" name
                     name=${name:-$def_name}
                     if valid_name "$name" && ! out_name_exists "$name"; then break; fi
-                    echo -e "${RedBG} 名字为空、含引号/反斜杠或与已有 outbound 重复，请重新输入 ${Font}"
+                    echo -e "${RedBG} 名字为空、纯数字、含引号/反斜杠或与已有 outbound 重复，请重新输入（留空用默认名） ${Font}"
                 done
                 addr=""; oport=""; method=""; secret=""
                 if [[ $oproto == "shadowsocks" ]]; then
@@ -891,9 +892,9 @@ def save_cfg():
 def ask_name(kind, existing, default):
     while True:
         name = input(f"请输入这个 {kind} 的名字/tag（default:{default}）：").strip() or default
-        if name and '"' not in name and "\\" not in name and name not in existing:
+        if name and not name.isdigit() and '"' not in name and "\\" not in name and name not in existing:
             return name
-        print("名字为空、含引号/反斜杠或重复，请重新输入")
+        print("名字为空、纯数字、含引号/反斜杠或重复，请重新输入（留空用默认名）")
 def ask_ss_method():
     methods = ["aes-256-gcm", "aes-128-gcm", "chacha20-ietf-poly1305", "chacha20-poly1305", "none"]
     print("请选择 Shadowsocks 加密方式：" + "  ".join(f"{i+1}: {m}" for i, m in enumerate(methods)))

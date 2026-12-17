@@ -1,3 +1,6 @@
+## 1.3.5.0（二改，master3 分支）
+- [修复] inbound/outbound 名字不能是纯数字，避免把编号误填成名字；选择提示改为「请输入编号」
+
 ## 1.3.4.0（二改，master3 分支）
 - [修复] v2ray.service not found：不再先删旧服务/配置，装完校验 core 二进制，unit 缺失时自动补写并 daemon-reload
 - [修复] VMess 只显示一条：每个 VMess inbound 都生成二维码/链接，显示信息从当前配置列全部 VMess
