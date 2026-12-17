@@ -10,7 +10,7 @@
 #====================================================
 
 # ============================================================
-# [二改说明 1.4.2.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
+# [二改说明 1.4.3.0] 本次改动与修复总览（代码内以 [改]/[修复] 标记，可 grep 查找）
 # [改] 多 inbound / 多 outbound：安装时逐个输入名字(tag)、路径、端口；
 #      inbound 默认 VMess，outbound 逐个手动填 Shadowsocks 中转 IP
 #      (默认名 transit/transit1/...，最后一个默认 direct)，路由默认按顺序对应。
@@ -53,7 +53,7 @@ OK="${Green}[OK]${Font}"
 Error="${Red}[错误]${Font}"
 
 # 版本
-shell_version="1.4.2.0"
+shell_version="1.4.3.0"
 shell_mode="None"
 # [修复] 原版 github_branch="master" 且下载地址指向 wulabing 原仓库，二改配置不生效且自更新会覆盖二改
 github_branch="master3"
@@ -1381,7 +1381,7 @@ CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 Environment=V2RAY_LOCATION_ASSET=/usr/local/lib/v2ray/
-ExecStart=/usr/local/bin/v2ray run -config /etc/v2ray/config.json
+ExecStart=/usr/local/bin/v2ray -config /etc/v2ray/config.json
 Restart=on-failure
 
 [Install]
@@ -1389,10 +1389,10 @@ WantedBy=multi-user.target
 EOF
         echo -e "${OK} ${GreenBG} 已补写 $v2ray_systemd_file ${Font}"
     fi
-    # [修复] 旧 unit 是 v2ray -config，新 core 必须 v2ray run -config，否则 status=2/INVALIDARGUMENT
-    if [[ -f $v2ray_systemd_file ]] && grep -q 'ExecStart=/usr/local/bin/v2ray -config' "$v2ray_systemd_file"; then
-        sed -i 's|ExecStart=/usr/local/bin/v2ray -config|ExecStart=/usr/local/bin/v2ray run -config|' "$v2ray_systemd_file"
-        echo -e "${OK} ${GreenBG} 已修复 v2ray.service 启动命令为 run -config ${Font}"
+    # [修复] 旧版 core 启动命令是 v2ray -config，若 unit 写成新版 run -config 则改回
+    if [[ -f $v2ray_systemd_file ]] && grep -q 'ExecStart=/usr/local/bin/v2ray run -config' "$v2ray_systemd_file"; then
+        sed -i 's|ExecStart=/usr/local/bin/v2ray run -config|ExecStart=/usr/local/bin/v2ray -config|' "$v2ray_systemd_file"
+        echo -e "${OK} ${GreenBG} 已修复 v2ray.service 启动命令为旧版 -config ${Font}"
     fi
     systemctl daemon-reload
     systemctl reset-failed v2ray 2>/dev/null || true
@@ -1407,8 +1407,8 @@ fallback_install_core() {
     armv7l) arch=arm32-v7a ;;
     *) echo -e "${Error} ${RedBG} 不支持的架构 $(uname -m) ${Font}"; return 1 ;;
     esac
-    version=$(curl -s --max-time 15 https://api.github.com/repos/v2fly/v2ray-core/releases/latest | grep '"tag_name"' | head -1 | awk -F '"' '{print $4}')
-    [[ -z $version ]] && version="v5.16.1"
+    # [改] 固定旧版 core，不用最新版（新版改了启动命令且不兼容旧客户端模式）
+    version="v4.45.2"
     echo -e "${OK} ${GreenBG} 直连下载 V2Ray core $version (linux-$arch) ${Font}"
     tmpdir=$(mktemp -d)
     url="https://github.com/v2fly/v2ray-core/releases/download/$version/v2ray-linux-$arch.zip"
@@ -1439,7 +1439,7 @@ v2ray_install() {
     wget -N --no-check-certificate https://raw.githubusercontent.com/${github_repo}/${github_branch}/v2ray.sh
 
     if [[ -f v2ray.sh ]]; then
-        bash v2ray.sh --force
+        bash v2ray.sh --force --version v4.45.2
         # [修复] v2ray.sh 下载 core 失败时也会 exit 0，必须校验二进制真的存在；没有就直连重试
         if [[ ! -x /usr/local/bin/v2ray ]]; then
             echo -e "${Error} ${RedBG} v2ray.sh 没装上 core，改直连下载重试 ${Font}"
